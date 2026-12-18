@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="description" content="云岭 · 滇西北自驾：沿着玉龙雪山、虎跳峡、香格里拉、梅里雪山与洱海，驶过 13 个停靠点与 5 处观景步道。" />
+  <meta name="theme-color" content="#0d1a17" />
+  <title>云岭 · 滇西北自驾</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230e1c19'/%3E%3Cpath d='M9 45 24 22l8 11 7-10 16 22H9Z' fill='%23ffb65c'/%3E%3Ccircle cx='45' cy='17' r='5' fill='%23f6eedf'/%3E%3C/svg%3E" />
+</head>
+<body>
+  <div id="app" data-mode="load">
+    <canvas id="scene" aria-label="云岭 · 滇西北自驾 3D 场景"></canvas>
+    <div class="vignette" aria-hidden="true"></div>
+    <div class="grain" aria-hidden="true"></div>
+    <div id="fade" aria-hidden="true"></div>
+
+    <!-- ===================== 载入 ===================== -->
+    <section id="loader" class="screen">
+      <div class="loader-inner">
+        <div class="loader-kicker">YUNLING OVERLAND&nbsp;&nbsp;·&nbsp;&nbsp;滇西北环线</div>
+        <div class="loader-title">云岭</div>
+        <div class="loader-line"><i id="loaderBar"></i></div>
+        <div class="loader-text" id="loaderText">正在勘测环线</div>
+      </div>
+    </section>
+
+    <!-- ===================== 顶栏 ===================== -->
+    <header id="topbar">
+      <div class="brand">
+        <span class="brand-mark" data-icon="logo"></span>
+        <b>云岭环线</b>
+        <i></i>
+        <small>YUNLING OVERLAND</small>
+      </div>
+      <nav class="top-nav" id="navHome" aria-label="主页工具">
+        <button data-action="sound" data-tip="声音 M" aria-label="切换声音"></button>
+        <button data-action="help" data-tip="操作说明 K" aria-label="操作说明"></button>
+        <button data-action="fullscreen" data-tip="全屏" aria-label="全屏"></button>
+      </nav>
+      <nav class="top-nav" id="navPlay" aria-label="旅程工具">
+        <button data-action="map" data-tip="环线地图 N" aria-label="环线地图"></button>
+        <button data-action="weather" data-tip="切换天气 T" aria-label="切换天气"></button>
+        <button data-action="paint" data-tip="车身颜色" aria-label="车身颜色"></button>
+        <button data-action="camera" data-tip="切换视角 C" aria-label="切换视角"></button>
+        <button data-action="photo" data-tip="拍照模式 H" aria-label="拍照模式"></button>
+        <button data-action="sound" data-tip="声音 M" aria-label="切换声音"></button>
+        <button data-action="fullscreen" data-tip="全屏" aria-label="全屏"></button>
+        <button data-action="pause" data-tip="暂停 Esc" aria-label="暂停"></button>
+      </nav>
+    </header>
+
+    <!-- 游戏内车身颜色快捷面板（顶栏调色盘按钮打开） -->
+    <div class="paint-pop" id="paintPop" aria-hidden="true" role="dialog" aria-label="车身颜色">
+      <div class="paint-pop-head"><span>车身颜色</span><small>点一下，随选随换</small></div>
+      <div class="paint-pills" id="paintPopList"></div>
+    </div>
+
+    <!-- ===================== 首页 ===================== -->
+    <section id="home" class="screen">
+      <div class="hero">
+        <div class="region"><span>环线</span><i></i><b id="totalKm">40.4 km</b></div>
+        <h1 class="hero-title">云岭</h1>
+        <p class="hero-sub">滇西北自驾<i></i><span>OVERLAND</span></p>
+        <div class="legs">
+          <button id="prevStop" class="round-btn" aria-label="上一个出发地"></button>
+          <div class="legs-center">
+            <span class="legs-from">从</span>
+            <b id="fromName">玉龙雪山</b>
+            <span class="legs-arrow" id="legsArrow"></span>
+            <b id="toName">虎跳峡</b>
+            <em id="legsDist">3.63 km</em>
+          </div>
+          <button id="nextStop" class="round-btn" aria-label="下一个出发地"></button>
+        </div>
+        <div class="go-bar">
+          <button id="startBtn" class="btn-primary"><span>开始自驾</span><span class="btn-icon" data-icon="arrowRight"></span></button>
+          <button id="homeMapBtn" class="btn-ghost"><span class="btn-icon" data-icon="map"></span><span>环线地图</span></button>
+        </div>
+        <div class="paint-row" id="homePaint" aria-label="车身颜色">
+          <span class="paint-label"><span class="paint-label-ico" data-icon="palette"></span>车身颜色</span>
+          <div class="paint-pills" id="homePaintList"></div>
+        </div>
+        <button id="continueBtn" class="continue-btn" hidden></button>
+        <p class="home-caption" id="homeCaption"></p>
+      </div>
+      <div class="foot">
+        <div class="moods" id="moods" role="tablist" aria-label="天气与时段"></div>
+        <div class="foot-stats">
+          <span class="stat-icon" data-icon="mountain"></span>
+          <span>沿途</span><b>13</b><span>地</span>
+          <i></i>
+          <b>5</b><span>处步道</span>
+        </div>
+      </div>
+      <div class="home-side-note" id="homeSideNote">
+        <span class="line"></span>
+        <span>玉龙雪山 · 海拔 3,100 m</span>
+      </div>
+    </section>
+
+    <!-- ===================== 驾驶 HUD ===================== -->
+    <section id="playhud" class="screen">
+      <div class="hud-left">
+        <div class="minimap-wrap">
+          <canvas id="miniMap" width="320" height="320"></canvas>
+          <span class="minimap-n">N</span>
+        </div>
+        <div class="nav-card">
+          <div class="nav-label"><span id="navLabel">下一站</span><small id="navTag">NEXT</small></div>
+          <div class="nav-name"><b id="navName">虎跳峡</b><em id="navDist">3.63 km</em></div>
+          <div class="nav-sub" id="navNote">沿公路行驶 · 靠右</div>
+        </div>
+      </div>
+
+      <div class="cruise-chip" id="cruiseChip"><span class="dot"></span><span id="cruiseText">巡航中</span></div>
+
+      <div class="hud-bottom-left">
+        <div class="place-line">
+          <span id="placeNo">01</span><b id="placeName">玉龙雪山</b><i></i><span id="placeTags">雪峰 · 云杉 · 草甸</span>
+        </div>
+        <div class="progress-track"><i id="progressBar"></i><span id="progressStops"></span></div>
+        <div class="progress-meta"><span id="progressLabel">已驶过 0.0% 环线</span><span id="stampCount">已点亮 1 / 13 地</span></div>
+      </div>
+
+      <div class="speedo">
+        <div class="speed-main">
+          <b id="speedVal">0</b>
+          <div class="speed-unit"><span id="gearVal">D1</span><small>KM/H</small></div>
+        </div>
+        <div class="tach" id="tach"></div>
+        <div class="readouts"><span id="gradeVal">+0%</span><span id="lightVal">车灯关闭</span><span id="assistVal">标准</span></div>
+      </div>
+
+      <div class="keyhints" id="keyHints">
+        <span><kbd>W</kbd>加速</span><span><kbd>S</kbd>刹车</span><span><kbd>A</kbd><kbd>D</kbd>转向</span>
+        <span><kbd>F</kbd>停车观景</span><span><kbd>G</kbd>巡航</span><span><kbd>L</kbd>车灯</span><span><kbd>B</kbd>鸣笛</span><span><kbd>X</kbd>双闪</span><span><kbd>H</kbd>拍照</span><span><kbd>N</kbd>地图</span>
+      </div>
+
+      <div class="prompt" id="interactPrompt"><kbd>F</kbd><span id="promptText">停车观景</span></div>
+
+    </section>
+
+      <div class="toast" id="toast">
+        <span class="toast-dot"></span>
+        <div><b id="toastTitle"></b><small id="toastSub"></small></div>
+      </div>
+
+    <!-- ===================== 触屏按键 ===================== -->
+      <div class="touch" id="touch">
+        <div class="touch-steer">
+          <button data-key="KeyA" aria-label="向左"></button>
+          <button data-key="KeyD" aria-label="向右"></button>
+        </div>
+        <div class="touch-pedals">
+          <button data-key="KeyS" aria-label="刹车">刹车</button>
+          <button data-key="KeyW" aria-label="油门">油门</button>
+        </div>
+      </div>
+
+    <!-- ===================== 步行 HUD ===================== -->
+    <section id="walkhud" class="screen">
+      <div class="walk-top">
+        <span>停车观景&nbsp;&nbsp;·&nbsp;&nbsp;WALK</span>
+        <b id="walkName">云杉坪栈道</b>
+      </div>
+      <div class="walk-bottom">
+        <div class="walk-track"><i id="walkBar"></i></div>
+        <div class="walk-meta"><span id="walkMeters">0 / 460 m</span><span id="walkAlt">海拔 3,100 m</span></div>
+        <div class="walk-hints"><span><kbd>W</kbd>前行</span><span><kbd>S</kbd>后退</span><span><kbd>Shift</kbd>快走</span><span>拖动环顾</span></div>
+      </div>
+      <div class="walk-crosshair"></div>
+      <div class="prompt" id="walkPrompt"><kbd>F</kbd><span>凭栏观景</span></div>
+    </section>
+
+    <!-- ===================== 拍照 HUD ===================== -->
+    <section id="photohud" class="screen">
+      <div class="photo-top"><span>拍照模式</span><small>拖动环绕 · 滚轮变焦 · 按 H 退出</small></div>
+      <div class="photo-actions">
+        <button id="photoSaveBtn" class="btn-paper"><span class="btn-icon" data-icon="camera"></span>保存照片</button>
+        <button id="photoExitBtn" class="btn-ghost-light">退出</button>
+      </div>
+      <div class="photo-frame" aria-hidden="true"></div>
+    </section>
+
+    <!-- ===================== 观景短片 ===================== -->
+    <section id="cinema" class="screen">
+      <div class="cinema-bar top"></div><div class="cinema-bar bottom"></div>
+      <div class="cinema-caption">
+        <span class="cinema-kicker">风景已收入旅程手账&nbsp;&nbsp;·&nbsp;&nbsp;VIEWPOINT</span>
+        <h2 id="cinemaTitle">冰川观景台</h2>
+        <p id="cinemaMeta">玉龙雪山 · 海拔 3,100 m</p>
+        <blockquote id="cinemaQuote"></blockquote>
+      </div>
+      <div class="cinema-skip">按 <kbd>空格</kbd> 返回车上</div>
+    </section>
+
+    <!-- ===================== 弹层 ===================== -->
+    <div id="panel" aria-hidden="true">
+      <div class="panel-backdrop" data-close-panel></div>
+      <div class="panel-card" role="dialog" aria-modal="true" aria-label="旅程面板">
+        <button class="panel-close" id="panelClose" aria-label="关闭"></button>
+        <div id="panelContent"></div>
+      </div>
+    </div>
+
+    <div id="fps" hidden></div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
