@@ -7,6 +7,7 @@ export class SoundEngine {
     this.muted = false;
     this.scene = 'home';
     this.ready = false;
+    this.engineTone = 0; // 车型音色：越大越高亢（越野车 0 → 超跑 30+）
     this.props = { speed: 0, throttle: 0, braking: 0, rain: 0, walking: false, active: false };
   }
 
@@ -167,11 +168,12 @@ export class SoundEngine {
     const thr = active ? p.throttle : 0;
 
     if (active) {
-      const freq = 44 + sp * 92 + thr * 9 + (p.gearBoost || 0);
+      const tone = this.engineTone || 0;
+      const freq = 44 + tone + sp * (92 + tone * 0.5) + thr * 9 + (p.gearBoost || 0);
       N.osc1.frequency.setTargetAtTime(freq, t, 0.08);
       N.osc2.frequency.setTargetAtTime(freq * 2.01, t, 0.08);
-      N.engFilter.frequency.setTargetAtTime(280 + sp * 680 + thr * 220, t, 0.1);
-      const eg = 0.016 + sp * 0.032 + thr * 0.02;
+      N.engFilter.frequency.setTargetAtTime(280 + sp * 680 + thr * 220 + tone * 6, t, 0.1);
+      const eg = (0.016 + sp * 0.032 + thr * 0.02) * (tone > 20 ? 0.9 : 1);
       N.engGain.gain.setTargetAtTime(eg, t, 0.12);
       N.rg.gain.setTargetAtTime(0.006 + sp * 0.01, t, 0.2);
     } else {

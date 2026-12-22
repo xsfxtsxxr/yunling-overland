@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ROUTE, ROAD_HALF, BAY_CENTER, LANE_CENTER } from './route.js';
 import { STOPS } from './data.js';
+import { ACTIVE_LOOP, LOOP_ID } from './loops.js';
 import { clamp, lerp, smoothstep, fbm2, mulberry32, TAU } from './util.js';
 import {
   makeRoadTexture, makeWoodTexture, makeStoneTexture, makeSignTexture,
@@ -16,13 +17,14 @@ const ROAD_LIFT = 0.24;
 const UP = new THREE.Vector3(0, 1, 0);
 
 // 步道形状（相对停车港湾中心：u 沿行进方向，v 朝港湾一侧）
-const TRAIL_SHAPES = {
-  0: [[0, 4.6], [4, 15], [-1, 32], [6, 49], [-2, 67], [4, 85], [0, 101]],
-  1: [[0, 4.6], [3, 15], [-1, 31], [4, 47], [-1, 62], [3, 77]],
-  4: [[0, 4.6], [-2, 15], [2, 31], [0, 47], [-2, 61], [2, 75], [0, 87]],
-  6: [[0, 4.6], [-3, 14], [2, 30], [-2, 46], [4, 62], [-1, 77], [2, 91]],
-  7: [[0, 4.6], [3, 14], [-1, 29], [4, 44], [-1, 59], [3, 73], [0, 84]],
-};
+const TRAIL_SHAPES = ACTIVE_LOOP.trails?.shapes || {};
+const TRAIL_BOARDWALK = ACTIVE_LOOP.trails?.boardwalk || [];
+const TRAIL_VIEWS = ACTIVE_LOOP.trails?.views || {};
+// 未单独配置形状的步道使用的通用折线（两条交替）
+const DEFAULT_TRAIL_SHAPES = [
+  [[0, 4.6], [3, 15], [-1, 31], [3, 48], [-2, 64], [2, 82], [0, 96]],
+  [[0, 4.6], [-2, 14], [2, 30], [0, 46], [-2, 60], [2, 76], [0, 89]],
+];
 
 export function createWorld(scene, renderer) {
   const land = createLandscape(scene, renderer);
@@ -496,8 +498,9 @@ export function createWorld(scene, renderer) {
     return house;
   }
 
-  // 喜洲 · 白族院落
   const rndHouse = mulberry32(55);
+  if (LOOP_ID === 'dianxi') {
+  // 喜洲 · 白族院落
   for (let i = 0; i < 7; i++) {
     const u = -34 + i * 13 + (rndHouse() - 0.5) * 4;
     const v = 49 + (i % 2) * 14 + (rndHouse() - 0.5) * 5;
@@ -553,18 +556,16 @@ export function createWorld(scene, renderer) {
     scene.add(g);
     exclusions.push({ x: p.x, z: p.z, r: 6 });
   }
+  }
 
   // 松赞林寺：香格里拉站右后方山坡上
-  {
-    const st = ROUTE.stops[3];
-    const baseX = st.pos.x - 66;
-    const baseZ = st.pos.z - 48;
-    const by = heightAt(baseX, baseZ);
+  function buildMonastery(baseX, baseZ, rotY = 0.42, scale = 1, plinth = 0, baseY = null) {
+    const by = baseY == null ? heightAt(baseX, baseZ) : baseY;
     const gy = by + 1.2;
     const g = new THREE.Group();
     g.position.set(baseX, gy, baseZ);
-    g.rotation.y = 0.42;
-    box(30, 1.8, 24, M.stone, 0, 0.3, 0, g);
+    g.rotation.y = rotY;
+    box(30, 1.8 + plinth, 24, M.stone, 0, 0.3 - plinth / 2, 0, g);
     // 主殿：红墙 + 白墙基座 + 金顶
     box(13.5, 3.0, 11.5, M.white, 0, 2.7, 0, g);
     box(12.2, 6.6, 10.2, M.red, 0, 7.5, 0, g);
@@ -614,9 +615,15 @@ export function createWorld(scene, renderer) {
     cap.position.set(-9.5, 1.4 + 5.2 + 1.5, -8.4);
     cap.castShadow = true;
     g.add(cap);
+    g.scale.setScalar(scale);
     scene.add(g);
-    exclusions.push({ x: baseX, z: baseZ, r: 25 });
-    treeExclusions.push({ x: baseX, z: baseZ, r: 26 });
+    exclusions.push({ x: baseX, z: baseZ, r: 25 * scale });
+    treeExclusions.push({ x: baseX, z: baseZ, r: 26 * scale });
+    return g;
+  }
+  if (LOOP_ID === 'dianxi') {
+    const st = ROUTE.stops[3];
+    buildMonastery(st.pos.x - 66, st.pos.z - 48, 0.42, 1, 0);
   }
 
   // 白塔
@@ -651,16 +658,13 @@ export function createWorld(scene, renderer) {
     return s;
   }
   // 雾浓顶：三座白塔沿路排开
-  {
-    const st = ROUTE.stops[8];
+  if (LOOP_ID === 'dianxi') {
     for (let i = 0; i < 3; i++) {
       const u = -12 + i * 12;
       const p = placeOnStop(8, u, 19.5 + (i === 1 ? 1.5 : 0));
       addStupa(p.x, p.z, 1.08 + (i === 1 ? 0.14 : 0), p.y - 0.05);
     }
-  }
-  // 纳帕海停车港湾外侧的白塔
-  {
+    // 纳帕海停车港湾外侧的白塔
     const p = placeOnStop(4, 18, -19);
     addStupa(p.x, p.z, 0.92, p.y - 0.05);
   }
@@ -717,7 +721,7 @@ export function createWorld(scene, renderer) {
     return g;
   }
   // 雾浓顶白塔之间的经幡
-  {
+  if (LOOP_ID === 'dianxi') {
     const a = placeOnStop(8, -12, 19.5);
     const b = placeOnStop(8, 12, 19.5);
     a.y += 8.0;
@@ -763,7 +767,7 @@ export function createWorld(scene, renderer) {
     g.scale.setScalar(scale);
     return g;
   }
-  {
+  if (LOOP_ID === 'dianxi') {
     const spots = [
       [2, -22, -34, 0.4, 1.15], [2, -8, -42, 1.4, 1.0], [2, 8, -37, 2.5, 1.24],
       [2, 22, -46, 0.9, 0.95], [2, 30, -28, 3.4, 1.08], [2, 5, -56, 4.2, 1.12],
@@ -779,6 +783,165 @@ export function createWorld(scene, renderer) {
       scene.add(yk);
       animals.push({ obj: yk, baseY: yk.position.y, phase: rnd() * 6, speed: 0.5 + rnd() * 0.5, yaw: rot });
       exclusions.push({ x: p.x, z: p.z, r: 3.5 });
+    }
+  } else {
+    buildGenericCulture();
+  }
+
+  // 通用人文小品生成（非滇西北环线按站点的 feature / culture 字段布置）
+  function bestSide(stopIdx, prefer) {
+    let best = prefer;
+    let bestScore = -1e9;
+    for (const sgn of [prefer, -prefer]) {
+      let score = 0;
+      for (const [u, v] of [[0, 46], [-16, 50], [16, 50], [-28, 60], [28, 60], [0, 22]]) {
+        const p = placeOnStop(stopIdx, u, sgn * v);
+        for (const l of LAKES) if (land.lakeRho(l, p.x, p.z) < 1.12) score -= 60;
+        if (land.riverNearest(p.x, p.z).d < 36) score -= 45;
+        for (const pk of PEAKS) if (Math.hypot(p.x - pk.x, p.z - pk.z) < pk.r * 1.02) score -= 30;
+      }
+      if (score > bestScore) { bestScore = score; best = sgn; }
+    }
+    return best;
+  }
+
+  function makeTent(scale = 1, variant = 0) {
+    const g = new THREE.Group();
+    if (variant % 3 === 2) {
+      // 人字帐篷
+      const canvas = new THREE.MeshStandardMaterial({
+        color: variant % 2 ? '#d9c9a4' : '#4d7a68', roughness: 0.9, side: THREE.DoubleSide,
+      });
+      box(3.4, 0.12, 4.0, canvas, -1.0, 1.0, 0, g, 0, 0.62, 0);
+      box(3.4, 0.12, 4.0, canvas, 1.0, 1.0, 0, g, 0, -0.62, 0);
+      box(2.4, 0.06, 3.6, M.darkWood, 0, 0.04, 0, g);
+    } else {
+      // 蒙古包 / 毡房
+      const wallMat = variant % 2 ? M.warmWhite : M.white;
+      const wall = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 2.38, 2.1, 14), wallMat);
+      wall.position.y = 1.05;
+      wall.castShadow = true;
+      wall.receiveShadow = true;
+      g.add(wall);
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(2.78, 1.55, 14), M.white);
+      roof.position.y = 2.1 + 0.775;
+      roof.castShadow = true;
+      g.add(roof);
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(2.36, 2.4, 0.3, 14), variant % 2 ? M.red : M.ochre);
+      band.position.y = 2.02;
+      g.add(band);
+      box(0.95, 1.55, 0.14, M.red, 0, 0.78, 2.33, g);
+      const knob = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), M.gold);
+      knob.position.y = 3.72;
+      g.add(knob);
+    }
+    g.scale.setScalar(scale);
+    return g;
+  }
+
+  function buildGenericCulture() {
+    const rng = mulberry32(20260214);
+    for (let i = 0; i < STOPS.length; i++) {
+      const S = STOPS[i];
+      const RS = ROUTE.stops[i];
+      const feats = S.feature || [];
+      if (!feats.length) continue;
+      const bay = RS.side;
+      const buildSide = bestSide(i, -bay);
+      let itemSide = S.trail ? -bay : bay;
+      if (!S.trail) {
+        const q = placeOnStop(i, 0, itemSide * 20);
+        let blocked = land.riverNearest(q.x, q.z).d < 26;
+        for (const l of LAKES) if (land.lakeRho(l, q.x, q.z) < 1.08) blocked = true;
+        if (blocked) itemSide = -itemSide;
+      }
+      // 民居
+      if (feats.includes('houses')) {
+        const culture = S.culture === 'bai' ? 'bai' : 'tibetan';
+        const n = 5 + ((rng() * 3) | 0);
+        for (let j = 0; j < n; j++) {
+          const u = -(n - 1) * 6.5 + j * 13 + (rng() - 0.5) * 4;
+          const v = buildSide * (44 + (j % 2) * 12 + (rng() - 0.5) * 5);
+          const gold = culture === 'tibetan' && j === (n >> 1);
+          addHouse(culture, i, u, v, 0.86 + rng() * 0.16, (i + j) % 5, 0, gold);
+        }
+      }
+      // 寺院
+      if (feats.includes('monastery')) {
+        const dist = feats.includes('houses') ? 78 : 66;
+        const p = placeOnStop(i, -4, buildSide * dist);
+        let minY = p.y;
+        for (const [du, dv] of [[-14, -10], [14, -10], [-14, 10], [14, 10]]) {
+          const q = placeOnStop(i, -4 + du, buildSide * dist + dv);
+          minY = Math.min(minY, q.y);
+        }
+        const rot = Math.atan2(-buildSide * RS.right.x - RS.tan.x * 0.3, -buildSide * RS.right.z - RS.tan.z * 0.3);
+        buildMonastery(p.x, p.z, rot, 0.82, 6, minY);
+      }
+      // 白塔
+      if (feats.includes('stupa')) {
+        for (let j = 0; j < 3; j++) {
+          const u = -12 + j * 12;
+          const p = placeOnStop(i, u, itemSide * (19.5 + (j === 1 ? 1.5 : 0)));
+          addStupa(p.x, p.z, 1.0 + (j === 1 ? 0.14 : 0), p.y - 0.05);
+        }
+        const a = placeOnStop(i, -12, itemSide * 19.5);
+        const b = placeOnStop(i, 12, itemSide * 19.5);
+        a.y += 7.6;
+        b.y += 7.6;
+        addPrayerFlags(a, b, 1.4, 40, 0.62, false);
+      } else if (feats.includes('stupa1')) {
+        const p = placeOnStop(i, 16, itemSide * 19);
+        addStupa(p.x, p.z, 0.92, p.y - 0.05);
+      }
+      // 经幡（无白塔的站点单独拉一道）
+      if (feats.includes('flags') && !feats.includes('stupa')) {
+        const a = placeOnStop(i, -10, itemSide * 20.5);
+        const b = placeOnStop(i, 10, itemSide * 20.5);
+        addPrayerFlags(a, b, 1.25, 26, 0.58, true);
+      }
+      // 毡房 / 帐篷
+      if (feats.includes('tents')) {
+        const tSide = S.trail ? -bay : bestSide(i, buildSide);
+        const n = 3 + ((rng() * 3) | 0);
+        for (let j = 0; j < n; j++) {
+          const u = -(n - 1) * 5.5 + j * 11 + (rng() - 0.5) * 3;
+          const v = tSide * (25 + (j % 2) * 8 + rng() * 3);
+          const p = placeOnStop(i, u, v);
+          if (isExcluded(p.x, p.z, exclusions, 2.4)) continue;
+          let bad = false;
+          for (const l of LAKES) if (land.lakeRho(l, p.x, p.z) < 1.06) { bad = true; break; }
+          if (bad || land.riverNearest(p.x, p.z).d < 22) continue;
+          const tent = makeTent(0.9 + rng() * 0.22, j + i);
+          tent.position.copy(p);
+          tent.rotation.y = rng() * TAU;
+          scene.add(tent);
+          exclusions.push({ x: p.x, z: p.z, r: 4.4 });
+        }
+      }
+      // 牦牛
+      if (feats.includes('yak')) {
+        let placed = 0;
+        let tries = 0;
+        while (placed < 6 && tries++ < 60) {
+          const sgn = S.trail ? -bay : (rng() < 0.5 ? 1 : -1);
+          const u = (rng() - 0.5) * 68;
+          const v = sgn * (20 + rng() * 18);
+          const p = placeOnStop(i, u, v);
+          if (isExcluded(p.x, p.z, exclusions, 2.4)) continue;
+          let bad = false;
+          for (const l of LAKES) if (land.lakeRho(l, p.x, p.z) < 1.05) { bad = true; break; }
+          if (bad || land.riverNearest(p.x, p.z).d < 24) continue;
+          const yk = makeYak(0.95 + rng() * 0.25);
+          yk.position.copy(p);
+          yk.position.y += 0.02;
+          yk.rotation.y = rng() * TAU;
+          scene.add(yk);
+          animals.push({ obj: yk, baseY: yk.position.y, phase: rng() * 6, speed: 0.5 + rng() * 0.5, yaw: yk.rotation.y });
+          exclusions.push({ x: p.x, z: p.z, r: 3.2 });
+          placed++;
+        }
+      }
     }
   }
 
@@ -801,7 +964,7 @@ export function createWorld(scene, renderer) {
     const sideVec = new THREE.Vector3(st.right.x * side, 0, st.right.z * side);
     const fwdVec = st.tan.clone();
     const bay = ROUTE.posAt(st.s, side * BAY_CENTER, 0);
-    const shape = TRAIL_SHAPES[stopIdx];
+    const shape = TRAIL_SHAPES[stopIdx] || DEFAULT_TRAIL_SHAPES[stopIdx % DEFAULT_TRAIL_SHAPES.length];
     const ctrl = shape.map(([u, v]) => bay.clone().addScaledVector(fwdVec, u).addScaledVector(sideVec, v));
     const curve = new THREE.CatmullRomCurve3(ctrl, false, 'centripetal');
     const SN = 150;
@@ -809,14 +972,15 @@ export function createWorld(scene, renderer) {
     for (let i = 0; i <= SN; i++) {
       const p = curve.getPointAt(i / SN);
       let y = land.meshHeightAt(p.x, p.z) + 0.26;
-      if (stopIdx === 4) {
-        const l = LAKES[1];
-        const rho = land.lakeRho(l, p.x, p.z);
-        if (rho < 1.1) y = Math.max(y, l.level + 0.58);
+      // 湖上栈道：贴到湖面以上；峡谷步道：低于河岸但不落水
+      for (const l of LAKES) {
+        if (land.lakeRho(l, p.x, p.z) < 1.1) y = Math.max(y, l.level + 0.58);
       }
-      if (stopIdx === 1) {
-        const rv = land.riverNearest(p.x, p.z);
+      const rv = land.riverNearest(p.x, p.z);
+      if (LOOP_ID === 'dianxi' && stopIdx === 1) {
         if (rv.d < 30) y = Math.min(y, rv.y + 0.9 + rv.d * 0.08);
+      } else if (rv.d < 14) {
+        y = Math.min(y, rv.y + 0.9 + rv.d * 0.08);
       }
       rawPts.push(new THREE.Vector3(p.x, y, p.z));
     }
@@ -854,7 +1018,7 @@ export function createWorld(scene, renderer) {
       return { p, tan };
     };
 
-    const boardwalk = stopIdx === 0 || stopIdx === 4;
+    const boardwalk = TRAIL_BOARDWALK.includes(stopIdx);
     const mat = boardwalk ? M.woodTex : M.stoneTex;
     const TW = 1.3; // 半宽
     const pos = [];
@@ -1009,36 +1173,21 @@ export function createWorld(scene, renderer) {
     }
 
     // 记录视图目标（各站地标）
-    const targets = {
-      0: new THREE.Vector3(1060, peakTopY(1060, -720) * 0.9, -720),
-      1: new THREE.Vector3(1090, 46, -198),
-      4: new THREE.Vector3(800, 136, 585),
-      6: new THREE.Vector3(110, peakTopY(110, 665) * 0.94, 665),
-      7: new THREE.Vector3(-430, peakTopY(-430, -115) * 0.92, -115),
-    };
-    const viewTarget = targets[stopIdx].clone();
+    const vdef = TRAIL_VIEWS[stopIdx];
+    let viewTarget;
+    if (vdef && vdef.peak) {
+      viewTarget = new THREE.Vector3(vdef.peak[0], peakTopY(vdef.peak[0], vdef.peak[1]) * (vdef.f ?? 0.92), vdef.peak[1]);
+    } else if (vdef && vdef.point) {
+      viewTarget = new THREE.Vector3(vdef.point[0], vdef.point[1], vdef.point[2]);
+    } else {
+      viewTarget = endP.clone().addScaledVector(endTan, 60);
+      viewTarget.y = endP.y + 4;
+    }
     const viewCam = endP.clone().addScaledVector(endTan, 0.95);
     viewCam.y = deckY + 1.66;
 
-    // 个性化的终点装置与经幡
-    if (stopIdx === 0) {
-      addPrayerFlags(
-        deckCenter.clone().addScaledVector(endPerp, -halfW + 0.2).setY(deckY + 2.35),
-        deckCenter.clone().addScaledVector(endPerp, halfW - 0.2).setY(deckY + 2.35),
-        0.55, 22, 0.5, true
-      );
-      const cairn = new THREE.Group();
-      const c1 = new THREE.Mesh(new THREE.SphereGeometry(0.62, 8, 6), M.rock);
-      c1.scale.set(1, 0.55, 1); c1.position.y = 0.3; cairn.add(c1);
-      const c2 = new THREE.Mesh(new THREE.SphereGeometry(0.43, 8, 6), M.rock);
-      c2.scale.set(1, 0.6, 1); c2.position.y = 0.74; c2.position.x = 0.05; cairn.add(c2);
-      const c3 = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 6), M.rock);
-      c3.scale.set(1, 0.7, 1); c3.position.y = 1.06; c3.position.x = -0.02; cairn.add(c3);
-      const cp = deckCenter.clone().addScaledVector(endTan, 0.9).addScaledVector(endPerp, halfW - 0.55);
-      cairn.position.set(cp.x, deckY + 0.11, cp.z);
-      trailObjects.add(cairn);
-    }
-    if (stopIdx === 1) {
+    const fset = STOPS[stopIdx].feature || [];
+    const addBoulders = () => {
       for (let i = 0; i < 4; i++) {
         const b = new THREE.Mesh(new THREE.DodecahedronGeometry(0.8 + rnd() * 0.9, 0), M.rock);
         b.position.copy(deckCenter).addScaledVector(endTan, -1.4 + i * 0.9).addScaledVector(endPerp, (i % 2 ? 1 : -1) * (halfW + 0.8 + rnd() * 0.9));
@@ -1053,9 +1202,9 @@ export function createWorld(scene, renderer) {
       boulder.rotation.set(0.4, 0.8, 0.2);
       boulder.castShadow = true;
       trailObjects.add(boulder);
-    }
-    if (stopIdx === 4) {
-      // 观鸟木屋
+    };
+    const addBirdHut = () => {
+      // 观鸟 / 观湖木屋
       const hut = new THREE.Group();
       hut.position.set(deckCenter.x, deckY + 0.11, deckCenter.z);
       hut.rotation.y = Math.atan2(endTan.x, endTan.z);
@@ -1069,29 +1218,82 @@ export function createWorld(scene, renderer) {
       box(4.6, 0.5, 0.12, M.woodLight, 0, 1.05, -1.36, hut);
       box(4.6, 0.12, 0.5, M.woodLight, 0, 0.76, -1.22, hut);
       trailObjects.add(hut);
-    }
-    if (stopIdx === 6) {
-      addPrayerFlags(
-        deckCenter.clone().addScaledVector(endPerp, -halfW + 0.25).setY(deckY + 2.45),
-        deckCenter.clone().addScaledVector(endPerp, halfW - 0.25).setY(deckY + 2.45),
-        0.6, 24, 0.52, true
-      );
-      addPrayerFlags(
-        deckCenter.clone().addScaledVector(endTan, halfD - 0.2).addScaledVector(endPerp, -halfW + 0.2).setY(deckY + 2.2),
-        deckCenter.clone().addScaledVector(endTan, -halfD + 0.6).addScaledVector(endPerp, halfW - 0.1).setY(deckY + 2.6),
-        0.45, 22, 0.48, true
-      );
-      const sp = deckCenter.clone().addScaledVector(endTan, 0.9).addScaledVector(endPerp, halfW - 0.55);
-      addStupa(sp.x, sp.z, 0.46, deckY + 0.11);
-    }
-    if (stopIdx === 7) {
-      const sp = deckCenter.clone().addScaledVector(endTan, 0.6).addScaledVector(endPerp, halfW - 0.35);
-      addStupa(sp.x, sp.z, 0.72, deckY + 0.11);
-      addPrayerFlags(
-        deckCenter.clone().addScaledVector(endTan, -halfD + 0.3).addScaledVector(endPerp, -halfW + 0.25).setY(deckY + 2.25),
-        deckCenter.clone().addScaledVector(endTan, halfD - 0.4).addScaledVector(endPerp, halfW - 0.25).setY(deckY + 2.55),
-        0.6, 26, 0.5, true
-      );
+    };
+
+    if (LOOP_ID === 'dianxi') {
+      // 个性化的终点装置与经幡（滇西北环线保持手工布置）
+      if (stopIdx === 0) {
+        addPrayerFlags(
+          deckCenter.clone().addScaledVector(endPerp, -halfW + 0.2).setY(deckY + 2.35),
+          deckCenter.clone().addScaledVector(endPerp, halfW - 0.2).setY(deckY + 2.35),
+          0.55, 22, 0.5, true
+        );
+        const cairn = new THREE.Group();
+        const c1 = new THREE.Mesh(new THREE.SphereGeometry(0.62, 8, 6), M.rock);
+        c1.scale.set(1, 0.55, 1); c1.position.y = 0.3; cairn.add(c1);
+        const c2 = new THREE.Mesh(new THREE.SphereGeometry(0.43, 8, 6), M.rock);
+        c2.scale.set(1, 0.6, 1); c2.position.y = 0.74; c2.position.x = 0.05; cairn.add(c2);
+        const c3 = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 6), M.rock);
+        c3.scale.set(1, 0.7, 1); c3.position.y = 1.06; c3.position.x = -0.02; cairn.add(c3);
+        const cp = deckCenter.clone().addScaledVector(endTan, 0.9).addScaledVector(endPerp, halfW - 0.55);
+        cairn.position.set(cp.x, deckY + 0.11, cp.z);
+        trailObjects.add(cairn);
+      }
+      if (stopIdx === 1) addBoulders();
+      if (stopIdx === 4) addBirdHut();
+      if (stopIdx === 6) {
+        addPrayerFlags(
+          deckCenter.clone().addScaledVector(endPerp, -halfW + 0.25).setY(deckY + 2.45),
+          deckCenter.clone().addScaledVector(endPerp, halfW - 0.25).setY(deckY + 2.45),
+          0.6, 24, 0.52, true
+        );
+        addPrayerFlags(
+          deckCenter.clone().addScaledVector(endTan, halfD - 0.2).addScaledVector(endPerp, -halfW + 0.2).setY(deckY + 2.2),
+          deckCenter.clone().addScaledVector(endTan, -halfD + 0.6).addScaledVector(endPerp, halfW - 0.1).setY(deckY + 2.6),
+          0.45, 22, 0.48, true
+        );
+        const sp = deckCenter.clone().addScaledVector(endTan, 0.9).addScaledVector(endPerp, halfW - 0.55);
+        addStupa(sp.x, sp.z, 0.46, deckY + 0.11);
+      }
+      if (stopIdx === 7) {
+        const sp = deckCenter.clone().addScaledVector(endTan, 0.6).addScaledVector(endPerp, halfW - 0.35);
+        addStupa(sp.x, sp.z, 0.72, deckY + 0.11);
+        addPrayerFlags(
+          deckCenter.clone().addScaledVector(endTan, -halfD + 0.3).addScaledVector(endPerp, -halfW + 0.25).setY(deckY + 2.25),
+          deckCenter.clone().addScaledVector(endTan, halfD - 0.4).addScaledVector(endPerp, halfW - 0.25).setY(deckY + 2.55),
+          0.6, 26, 0.5, true
+        );
+      }
+    } else {
+      const lakeAt = LAKES.find((l) => land.lakeRho(l, viewTarget.x, viewTarget.z) < 1.3);
+      const riverAt = !lakeAt && land.riverNearest(viewTarget.x, viewTarget.z).d < 50;
+      if (vdef && vdef.peak) {
+        // 雪峰观景台：经幡 + 白塔（或玛尼堆）
+        addPrayerFlags(
+          deckCenter.clone().addScaledVector(endPerp, -halfW + 0.2).setY(deckY + 2.35),
+          deckCenter.clone().addScaledVector(endPerp, halfW - 0.2).setY(deckY + 2.35),
+          0.55, 22, 0.5, true
+        );
+        const cp = deckCenter.clone().addScaledVector(endTan, 0.75).addScaledVector(endPerp, halfW - 0.5);
+        const wantStupa = fset.includes('stupa') || fset.includes('stupa1') || fset.includes('monastery');
+        if (wantStupa) {
+          addStupa(cp.x, cp.z, 0.6, deckY + 0.11);
+        } else {
+          const cairn = new THREE.Group();
+          const c1 = new THREE.Mesh(new THREE.SphereGeometry(0.55, 8, 6), M.rock);
+          c1.scale.set(1, 0.55, 1); c1.position.y = 0.28; cairn.add(c1);
+          const c2 = new THREE.Mesh(new THREE.SphereGeometry(0.38, 8, 6), M.rock);
+          c2.scale.set(1, 0.6, 1); c2.position.y = 0.68; c2.position.x = 0.04; cairn.add(c2);
+          const c3 = new THREE.Mesh(new THREE.SphereGeometry(0.25, 8, 6), M.rock);
+          c3.scale.set(1, 0.7, 1); c3.position.y = 0.96; c3.position.x = -0.02; cairn.add(c3);
+          cairn.position.set(cp.x, deckY + 0.11, cp.z);
+          trailObjects.add(cairn);
+        }
+      } else if (lakeAt) {
+        addBirdHut();
+      } else if (riverAt) {
+        addBoulders();
+      }
     }
 
     // 排除带：步道两侧不长树
@@ -1302,7 +1504,7 @@ export function createWorld(scene, renderer) {
       const sp = validTreeSpot(st, 16, 245);
       if (!sp) continue;
       const sc = 0.72 + rnd() * 0.82;
-      const cold = st === 0 || st === 6 || st === 7 || st === 8;
+      const cold = !!STOPS[st].cold;
       const useLarch = rnd() < (cold ? 0.2 : 0.07);
       const col = useLarch ? LARCH_COLORS[(rnd() * LARCH_COLORS.length) | 0] : CONIFER_COLORS[(rnd() * (cold ? 5 : CONIFER_COLORS.length)) | 0];
       conifers.push({
@@ -1320,7 +1522,7 @@ export function createWorld(scene, renderer) {
       const sp = validTreeSpot(st, 16, 230);
       if (!sp) continue;
       const sc = 0.76 + rnd() * 0.74;
-      const greenish = st === 9 || st === 10 || st === 1;
+      const greenish = !!STOPS[st].green;
       const pal = greenish ? BROAD_GREEN : BROAD_COLORS;
       const col = pal[(rnd() * pal.length) | 0];
       broadleaves.push({
@@ -1474,11 +1676,14 @@ export function createWorld(scene, renderer) {
     g.userData = { l, r };
     return g;
   }
-  const lakeBirdSpecs = [
-    { lake: LAKES[1], n: 5, radius: 85, height: 26, speed: 0.16 },
-    { lake: LAKES[0], n: 4, radius: 74, height: 20, speed: 0.13 },
-    { lake: LAKES[1], n: 3, radius: 120, height: 34, speed: -0.11 },
-  ];
+  const lakeBirdSpecs = [];
+  LAKES.filter((l) => Math.max(l.rx, l.rz) > 55).slice(0, 2).forEach((lk, i) => {
+    const R = Math.max(lk.rx, lk.rz);
+    lakeBirdSpecs.push(
+      { lake: lk, n: 5, radius: R * 0.33, height: 18 + R * 0.05, speed: 0.16 + i * 0.02 },
+      { lake: lk, n: 3, radius: R * 0.46, height: 26 + R * 0.07, speed: -0.11 - i * 0.02 },
+    );
+  });
   for (const spec of lakeBirdSpecs) {
     for (let i = 0; i < spec.n; i++) {
       const b = makeBird();

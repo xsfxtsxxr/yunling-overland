@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { mulberry32 } from './util.js';
 import { STOPS, fmtKm } from './data.js';
+import { ACTIVE_LOOP } from './loops.js';
 
 function canvas(w, h) {
   const c = document.createElement('canvas');
@@ -185,7 +186,7 @@ export function makeSignTexture(stop, route) {
   ctx.fillText(String(stop.index + 1).padStart(2, '0'), 46, 70);
   ctx.fillStyle = 'rgba(243,231,208,0.65)';
   ctx.font = '500 18px "Noto Sans SC", "Microsoft YaHei", sans-serif';
-  ctx.fillText('YUNLING OVERLAND', 96, 70);
+  ctx.fillText(ACTIVE_LOOP.signBrand || 'YUNLING OVERLAND', 96, 70);
   // 站名
   ctx.fillStyle = '#f7efdf';
   ctx.font = '900 82px "Noto Serif SC", "Songti SC", SimSun, serif';

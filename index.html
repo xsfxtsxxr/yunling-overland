@@ -43,6 +43,7 @@
         <button data-action="map" data-tip="环线地图 N" aria-label="环线地图"></button>
         <button data-action="weather" data-tip="切换天气 T" aria-label="切换天气"></button>
         <button data-action="paint" data-tip="车身颜色" aria-label="车身颜色"></button>
+        <button data-action="car" data-tip="切换车型" aria-label="切换车型"></button>
         <button data-action="camera" data-tip="切换视角 C" aria-label="切换视角"></button>
         <button data-action="photo" data-tip="拍照模式 H" aria-label="拍照模式"></button>
         <button data-action="sound" data-tip="声音 M" aria-label="切换声音"></button>
@@ -57,12 +58,18 @@
       <div class="paint-pills" id="paintPopList"></div>
     </div>
 
+    <!-- 游戏内车型快捷面板（顶栏小车按钮打开） -->
+    <div class="paint-pop car-pop" id="carPop" aria-hidden="true" role="dialog" aria-label="切换车型">
+      <div class="paint-pop-head"><span>切换车型</span><small>点一下，座驾随选随换</small></div>
+      <div class="car-opt-list" id="carPopList"></div>
+    </div>
+
     <!-- ===================== 首页 ===================== -->
     <section id="home" class="screen">
       <div class="hero">
         <div class="region"><span>环线</span><i></i><b id="totalKm">40.4 km</b></div>
         <h1 class="hero-title">云岭</h1>
-        <p class="hero-sub">滇西北自驾<i></i><span>OVERLAND</span></p>
+        <p class="hero-sub"><b class="hero-sub-text">滇西北自驾</b><i></i><span class="hero-sub-en">OVERLAND</span></p>
         <div class="legs">
           <button id="prevStop" class="round-btn" aria-label="上一个出发地"></button>
           <div class="legs-center">
@@ -78,6 +85,10 @@
           <button id="startBtn" class="btn-primary"><span>开始自驾</span><span class="btn-icon" data-icon="arrowRight"></span></button>
           <button id="homeMapBtn" class="btn-ghost"><span class="btn-icon" data-icon="map"></span><span>环线地图</span></button>
         </div>
+        <div class="car-row" id="homeCar" aria-label="车型">
+          <span class="paint-label"><span class="paint-label-ico" data-icon="car"></span>车型</span>
+          <div class="car-pills" id="homeCarList"></div>
+        </div>
         <div class="paint-row" id="homePaint" aria-label="车身颜色">
           <span class="paint-label"><span class="paint-label-ico" data-icon="palette"></span>车身颜色</span>
           <div class="paint-pills" id="homePaintList"></div>
@@ -85,13 +96,22 @@
         <button id="continueBtn" class="continue-btn" hidden></button>
         <p class="home-caption" id="homeCaption"></p>
       </div>
+      <button id="loopSwitchBtn" class="loop-switch" aria-label="切换自驾环线">
+        <span class="loop-switch-ico" data-icon="loop"></span>
+        <span class="loop-switch-txt">
+          <small>当前环线 · 点击切换</small>
+          <b id="loopSwitchName">滇西北环线</b>
+          <em id="loopSwitchRegion">云南 · 滇西北 · 7–9 天</em>
+        </span>
+        <span class="loop-switch-arrow" data-icon="chevronRight"></span>
+      </button>
       <div class="foot">
         <div class="moods" id="moods" role="tablist" aria-label="天气与时段"></div>
         <div class="foot-stats">
           <span class="stat-icon" data-icon="mountain"></span>
-          <span>沿途</span><b>13</b><span>地</span>
+          <span>沿途</span><b id="footStops">13</b><span>地</span>
           <i></i>
-          <b>5</b><span>处步道</span>
+          <b id="footTrails">5</b><span>处步道</span>
         </div>
       </div>
       <div class="home-side-note" id="homeSideNote">

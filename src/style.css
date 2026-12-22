@@ -277,6 +277,79 @@ svg { display: block; }
 }
 .home-side-note .line { width: 1px; height: 52px; background: rgba(247, 239, 223, 0.35); }
 @media (max-width: 1180px) { .home-side-note { display: none; } }
+.hero-sub-text { font-weight: inherit; }
+
+/* 首页右上：当前环线 / 切换入口 */
+.loop-switch {
+  position: absolute; right: var(--pad); top: clamp(88px, 14vh, 120px); z-index: 6;
+  display: flex; align-items: center; gap: 12px; padding: 10px 13px 10px 11px;
+  border-radius: 14px; border: 1px solid rgba(247, 239, 223, 0.26);
+  background: rgba(8, 17, 15, 0.36); color: var(--paper); text-align: left;
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.28);
+  transition: background 0.25s var(--ease), border-color 0.25s var(--ease), transform 0.25s var(--ease);
+}
+.loop-switch:hover { background: rgba(8, 17, 15, 0.62); border-color: rgba(247, 239, 223, 0.56); transform: translateY(-1px); }
+.loop-switch-ico {
+  width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; flex: none; color: #fbf5e8;
+  background: linear-gradient(135deg, var(--from, #173f38), var(--to, #b9773e));
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+}
+.loop-switch-ico svg { width: 20px; height: 20px; }
+.loop-switch-txt { display: flex; flex-direction: column; gap: 1px; line-height: 1.28; }
+.loop-switch-txt small { font-size: 10px; letter-spacing: 0.16em; color: rgba(247, 239, 223, 0.6); }
+.loop-switch-txt b { font-family: var(--serif); font-weight: 700; font-size: 17px; letter-spacing: 0.08em; }
+.loop-switch-txt em { font-style: normal; font-size: 10.5px; letter-spacing: 0.08em; color: rgba(247, 239, 223, 0.55); }
+.loop-switch-arrow { width: 15px; height: 15px; opacity: 0.55; margin-left: 2px; }
+.loop-switch-arrow svg { width: 15px; height: 15px; }
+@media (max-width: 860px) {
+  .loop-switch { top: 78px; padding: 7px 9px 7px 8px; gap: 8px; border-radius: 12px; }
+  .loop-switch-ico { width: 30px; height: 30px; border-radius: 8px; }
+  .loop-switch-ico svg { width: 17px; height: 17px; }
+  .loop-switch-txt small { display: none; }
+  .loop-switch-txt b { font-size: 14px; }
+  .loop-switch-txt em { display: none; }
+  .loop-switch-arrow { display: none; }
+}
+
+/* 环线选择面板 */
+.panel-card[data-panel='loops'] .panel-title { font-size: clamp(30px, 3vw, 42px); }
+.panel-card[data-panel='loops'] .panel-lede { max-width: 560px; }
+.loop-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(272px, 1fr)); gap: 14px; margin-top: 20px; }
+.loop-card {
+  position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
+  text-align: left; padding: 20px 18px 16px; border-radius: 14px; overflow: hidden;
+  border: 1px solid rgba(23, 36, 31, 0.14);
+  background: linear-gradient(165deg, rgba(255, 255, 255, 0.72), rgba(255, 255, 255, 0.26));
+  color: var(--panel-ink);
+  transition: transform 0.25s var(--ease), box-shadow 0.25s var(--ease), border-color 0.25s var(--ease);
+}
+.loop-card::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 5px; background: linear-gradient(90deg, var(--from), var(--to)); }
+.loop-card:hover { transform: translateY(-3px); box-shadow: 0 18px 40px rgba(23, 36, 31, 0.16); border-color: rgba(23, 36, 31, 0.32); }
+.loop-card.on { box-shadow: 0 0 0 2px var(--to) inset, 0 16px 36px rgba(23, 36, 31, 0.14); border-color: transparent; }
+.loop-card-top { display: flex; align-items: center; gap: 8px; width: 100%; }
+.loop-card-ico {
+  width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; flex: none; color: #fbf5e8;
+  background: linear-gradient(135deg, var(--from), var(--to));
+}
+.loop-card-ico svg { width: 19px; height: 19px; }
+.loop-card-region { font-size: 11px; letter-spacing: 0.12em; opacity: 0.7; }
+.loop-card-cur {
+  margin-left: auto; font-style: normal; font-size: 10px; padding: 2px 8px 3px; border-radius: 99px;
+  background: rgba(23, 36, 31, 0.86); color: var(--paper); letter-spacing: 0.06em; white-space: nowrap;
+}
+.loop-card-name { font-family: var(--serif); font-size: 22px; font-weight: 700; margin-top: 5px; letter-spacing: 0.02em; }
+.loop-card-en { font-size: 9.5px; letter-spacing: 0.24em; opacity: 0.52; }
+.loop-card-tag { font-size: 12.5px; line-height: 1.55; margin-top: 5px; font-weight: 600; }
+.loop-card-desc { font-size: 11.5px; line-height: 1.66; opacity: 0.68; }
+.loop-card-meta { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-top: 9px; font-size: 10.5px; opacity: 0.72; letter-spacing: 0.04em; }
+.loop-card-meta i { width: 1px; height: 9px; background: currentColor; opacity: 0.35; }
+@media (max-width: 640px) {
+  .loop-grid { grid-template-columns: 1fr; gap: 10px; margin-top: 16px; }
+  .loop-card { padding: 18px 15px 14px; }
+  .loop-card-desc { display: none; }
+  .loop-card-name { font-size: 20px; }
+}
 
 /* ============================== 驾驶 HUD ============================== */
 #playhud { pointer-events: none; z-index: 12; }
@@ -472,7 +545,10 @@ svg { display: block; }
   padding: clamp(24px, 3.2vw, 46px); animation: panelIn 0.4s var(--ease) both;
   background-image: radial-gradient(90% 60% at 12% 0%, rgba(255, 252, 243, 0.7), transparent 60%), radial-gradient(70% 60% at 100% 100%, rgba(204, 180, 138, 0.24), transparent 70%);
   scrollbar-width: thin; scrollbar-color: rgba(23, 36, 31, 0.3) transparent;
+  overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
 }
+/* 弹层打开时放开页面的触摸滚动，否则 body 的 touch-action: none 会让面板在手机上滑不动 */
+body.sheet-open { touch-action: pan-y; }
 @keyframes panelIn { from { opacity: 0; transform: translateY(18px) scale(0.985); } to { opacity: 1; transform: translateY(0) scale(1); } }
 .panel-card::-webkit-scrollbar { width: 8px; }
 .panel-card::-webkit-scrollbar-thumb { background: rgba(23, 36, 31, 0.25); border-radius: 4px; }
@@ -547,16 +623,28 @@ input[type='range'].range::-moz-range-thumb { width: 12px; height: 12px; border-
 
 /* ---- 环线地图 ---- */
 .panel-card[data-panel='map'] {
-  width: min(1200px, 94vw); height: min(790px, 90vh); max-height: 90vh; padding: 0; overflow: hidden;
+  width: min(1200px, 94vw); height: min(800px, 92vh); max-height: 92vh; padding: 0; overflow: hidden;
   border-radius: 18px;
+  display: flex; flex-direction: column;
 }
+/* #panelContent 是 .map-layout 的直接父级：必须撑满卡片高度，.map-layout 的 height: 100% 才有参照，
+   否则内容会按自身高度撑开并被卡片的 overflow: hidden 裁掉且无法滚动 */
+.panel-card[data-panel='map'] #panelContent { flex: 1 1 auto; min-height: 0; height: 100%; display: flex; }
 .panel-card[data-panel='map'] .panel-close { top: 16px; right: 16px; background: rgba(247, 240, 227, 0.85); z-index: 8; }
-.map-layout { display: grid; grid-template-columns: 334px 1fr; height: 100%; min-height: 0; }
-.map-side { padding: 34px 26px 24px 32px; display: flex; flex-direction: column; min-height: 0; overflow: auto; }
+.map-layout { display: grid; grid-template-columns: 334px 1fr; height: 100%; min-height: 0; flex: 1 1 auto; }
+.map-side {
+  padding: 30px 26px 20px 32px; display: flex; flex-direction: column; min-height: 0; overflow: auto;
+  overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin; scrollbar-color: rgba(23, 36, 31, 0.28) transparent;
+}
+.map-side::-webkit-scrollbar { width: 6px; }
+.map-side::-webkit-scrollbar-thumb { background: rgba(23, 36, 31, 0.22); border-radius: 3px; }
+/* 左栏内容不允许被 flex 压缩，否则矮窗口下按钮会压到简介文字上且无法滚动 */
+.map-side > * { flex-shrink: 0; }
 .map-side .panel-title { font-size: clamp(30px, 2.8vw, 40px); margin: 8px 0 10px; }
 .map-summary { font-size: 12.5px; line-height: 1.75; color: var(--panel-muted); padding-bottom: 14px; border-bottom: 1px solid var(--panel-line); }
 .map-summary b { color: var(--panel-ink); font-weight: 600; }
-.map-stop { padding: 15px 0 8px; flex: 1; min-height: 0; }
+.map-stop { padding: 15px 0 8px; flex: 1 0 auto; }
 .map-stop-head { display: flex; align-items: center; gap: 9px; }
 .map-stop-no { font-size: 11px; font-weight: 700; letter-spacing: 0.12em; color: var(--accent); border: 1px solid rgba(179, 81, 44, 0.4); border-radius: 3px; padding: 1px 6px; }
 .map-stop-en { font-size: 10px; letter-spacing: 0.14em; color: #8a8a7b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -636,6 +724,7 @@ input[type='range'].range::-moz-range-thumb { width: 12px; height: 12px; border-
   .map-stop { padding-top: 10px; }
   .map-stop h3 { font-size: 24px; }
   .panel-card[data-panel='map'] { height: 92vh; max-height: 92vh; overflow: auto; }
+  .panel-card[data-panel='map'] #panelContent { flex: none; height: auto; display: block; }
   .panel-card[data-panel='map'] .map-layout { height: auto; }
   .map-compass { top: 14px; right: 58px; }
   .map-legend { bottom: 10px; right: 12px; }
@@ -735,4 +824,66 @@ input[type='range'].range::-moz-range-thumb { width: 12px; height: 12px; border-
   .prompt { bottom: 292px; }
   .toast { top: 58px; }
   .walk-bottom { bottom: 168px; }
+}
+
+/* ============================== 车型选择 ============================== */
+.car-row {
+  display: flex; align-items: center; gap: 12px; margin-top: 14px; flex-wrap: wrap;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+}
+.car-row + .paint-row { margin-top: 11px; }
+.car-pills { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.car-pill {
+  display: inline-flex; align-items: center; padding: 5px 12px; border-radius: 999px; white-space: nowrap;
+  border: 1px solid rgba(247, 239, 223, 0.24); background: rgba(8, 17, 15, 0.32); color: rgba(247, 239, 223, 0.86);
+  font-size: 12.5px; letter-spacing: 0.04em; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  transition: all 0.22s var(--ease); text-shadow: 0 1px 6px rgba(0, 0, 0, 0.4);
+}
+.car-pill:hover { color: var(--paper); border-color: rgba(255, 182, 92, 0.66); transform: translateY(-1px); }
+.car-pill.on {
+  background: var(--paper); color: #16241f; border-color: var(--paper); font-weight: 600; text-shadow: none;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+}
+
+.car-pop { width: 312px; padding: 12px 12px 12px; }
+.car-opt-list { display: flex; flex-direction: column; gap: 5px; }
+.car-opt {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 9px 7px 8px; border-radius: 10px;
+  border: 1px solid transparent; background: rgba(247, 239, 223, 0.05); color: var(--paper); text-align: left;
+  transition: background 0.2s ease, border-color 0.2s ease;
+}
+.car-opt:hover { background: rgba(247, 239, 223, 0.13); border-color: rgba(255, 182, 92, 0.4); }
+.car-opt.on { background: var(--paper); color: #16241f; }
+.car-opt-ico {
+  width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; flex: none; color: #fbf5e8;
+  background: linear-gradient(135deg, var(--from), var(--to));
+}
+.car-opt-ico svg { width: 18px; height: 18px; }
+.car-opt-txt { display: flex; flex-direction: column; gap: 1px; min-width: 0; line-height: 1.3; }
+.car-opt-txt b { font-size: 13px; font-weight: 600; letter-spacing: 0.03em; }
+.car-opt-txt small { font-size: 9.5px; letter-spacing: 0.1em; opacity: 0.55; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.car-opt-cur {
+  margin-left: auto; flex: none; font-style: normal; font-size: 10px; padding: 2px 7px 3px; border-radius: 99px;
+  background: rgba(23, 36, 31, 0.86); color: var(--paper); letter-spacing: 0.06em;
+}
+
+/* 暂停面板里的车型选择 */
+.car-picks { display: flex; flex-wrap: wrap; gap: 6px; }
+.car-pick {
+  padding: 6px 12px; border-radius: 999px; border: 1px solid rgba(23, 36, 31, 0.18);
+  background: rgba(255, 255, 255, 0.4); color: var(--panel-ink); font-size: 12.5px; letter-spacing: 0.03em;
+  transition: all 0.2s var(--ease);
+}
+.car-pick:hover { border-color: rgba(23, 36, 31, 0.45); }
+.car-pick.on { background: #1b2a25; color: var(--paper); border-color: transparent; font-weight: 600; }
+
+@media (max-width: 860px) {
+  .car-pop { top: 58px; right: 12px; left: 12px; width: auto; }
+}
+@media (max-width: 640px) {
+  .car-row { margin-top: 12px; gap: 8px; }
+  .car-pills { gap: 6px; }
+  .car-pill { padding: 4px 10px; font-size: 11.5px; }
+  .car-row + .paint-row { margin-top: 9px; }
+  .car-opt-list { gap: 4px; }
 }

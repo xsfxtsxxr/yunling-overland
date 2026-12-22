@@ -1,10 +1,13 @@
 import './style.css';
 import * as THREE from 'three';
 import {
-  WEATHER, WEATHER_ORDER, PAINTS, STOPS, ASSISTS, QUALITIES,
+  WEATHER, WEATHER_ORDER, PAINTS, STOPS, TRAIL_STOPS, ASSISTS, QUALITIES,
   makeEnv, lerpEnv, fmtKm,
 } from './data.js';
 import { ROUTE, ROAD_HALF, LANE_CENTER, LANE_LIMIT, BAY_CENTER, SPEED_FACTOR } from './route.js';
+import { LOOPS, ACTIVE_LOOP, LOOP_ID, LOOP_KEY } from './loops.js';
+import { CAR_MODELS, carModel, DEFAULT_CAR_ID } from './carmodels.js';
+import { LAKES } from './landscape.js';
 import { ICON, WEATHER_ICONS, STOP_ICONS } from './icons.js';
 import { createWorld } from './world.js';
 import { createCar } from './car.js';
@@ -25,9 +28,9 @@ const BRAKE = 21;
 const REV_ACC = 4.0;
 const REV_MAX = 6.0;
 const HB_DECEL = 26;
-const STORE_KEY = 'yunling.v1';
-// 前挡驾驶视线的眼位（相对车身原点，单位米）：left 为主驾偏左，back 为挡风玻璃后方的距离
-const CAR_EYE = { left: 0.36, height: 1.82, back: 0.5, lookDown: 0.8 };
+// 各环线的设置与存档分开保存；滇西北沿用最初的键，旧的存档不会丢
+const STORE_KEY = LOOP_ID === 'dianxi' ? 'yunling.v1' : `yunling.v1.${LOOP_ID}`;
+// 前挡驾驶视线的眼位与车顶锚点随车型变化（见 carmodels.js 的 eye / anchor）
 const IS_TOUCH = typeof matchMedia === 'function' && matchMedia('(hover: none) and (pointer: coarse)').matches;
 const CAM_MODES = [
   { name: '车尾跟随', tip: '像坐在副驾后面看路' },
@@ -46,6 +49,7 @@ const panelEl = $('#panel');
 const panelCard = $('.panel-card', panelEl);
 const panelContent = $('#panelContent');
 const paintPopEl = $('#paintPop');
+const carPopEl = $('#carPop');
 const toastEl = $('#toast');
 const toastTitle = $('#toastTitle');
 const toastSub = $('#toastSub');
@@ -72,7 +76,7 @@ const APP = {
   hazardT: null,
   hazardCount: 0,
   lastHorn: -99,
-  settings: { assist: 'standard', quality: 'balanced', paint: 'snow', volume: 65, muted: false },
+  settings: { assist: 'standard', quality: 'balanced', paint: carModel(DEFAULT_CAR_ID).paintDefault, car: DEFAULT_CAR_ID, volume: 65, muted: false },
   savedProgress: null,
   progressActive: false,
   mapSelected: 0,
@@ -126,21 +130,39 @@ const _camAnchor = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
 
 // 首页各站的镜头设计：dir 为从车指向画面的方向；leftOff 让车落在画面右侧
-const HOME_CAMS = {
-  0: { target: [1060, -720], dist: 13.6, leftOff: 4.2, height: 2.35, lookAhead: 30, lookLeft: 1.4, lookRise: 9.5, fov: 52 },
-  1: { target: [1110, -250], dist: 12.2, leftOff: 3.8, height: 2.7, lookAhead: 16, lookLeft: 0.8, lookRise: 4.2, fov: 48 },
-  2: { ahead: true, dist: 9.8, leftOff: 3.4, height: 2.8, lookAhead: 19, lookLeft: 1.2, lookRise: 3.4, fov: 44 },
-  3: { target: [794, 202], dist: 12.5, leftOff: 3.8, height: 2.9, lookAhead: 16, lookLeft: 1.0, lookRise: 9.0, fov: 47 },
-  4: { target: [775, 550], dist: 12.5, leftOff: 3.8, height: 2.8, lookAhead: 20, lookLeft: 1.2, lookRise: 4.6, fov: 48 },
-  5: { ahead: true, dist: 10.0, leftOff: 3.4, height: 2.8, lookAhead: 19, lookLeft: 1.0, lookRise: 3.6, fov: 44 },
-  6: { target: [110, 665], dist: 14.2, leftOff: 4.3, height: 2.45, lookAhead: 30, lookLeft: 1.3, lookRise: 8.6, fov: 52 },
-  7: { target: [-430, -115], dist: 14.0, leftOff: 4.2, height: 2.45, lookAhead: 30, lookLeft: 1.2, lookRise: 8.8, fov: 52 },
-  8: { ahead: true, dist: 6.9, leftOff: 2.6, height: 2.5, lookAhead: 17, lookLeft: 0.8, lookRise: 4.6, fov: 46 },
-  9: { target: [-45, -65], dist: 12.2, leftOff: 3.8, height: 2.8, lookAhead: 18, lookLeft: 1.2, lookRise: 5.0, fov: 48 },
-  10: { ahead: true, dist: 9.8, leftOff: 3.4, height: 2.8, lookAhead: 18, lookLeft: 1.0, lookRise: 3.4, fov: 44 },
-  11: { ahead: true, dist: 9.8, leftOff: 3.4, height: 2.8, lookAhead: 18, lookLeft: 1.0, lookRise: 3.4, fov: 44 },
-  12: { ahead: true, dist: 10.0, leftOff: 3.5, height: 2.8, lookAhead: 22, lookLeft: 1.2, lookRise: 4.6, fov: 45 },
-};
+// 每条环线的机位写在环线配置的 homeCams 里（滇西北为按下标索引的对象，其余为数组）
+const HOME_CAMS = ACTIVE_LOOP.homeCams || {};
+const DEFAULT_HOME_CAM = { ahead: true, dist: 10, leftOff: 3.5, height: 2.8, lookAhead: 20, lookLeft: 1.1, lookRise: 3.8, fov: 46 };
+function homeCam(idx) {
+  return HOME_CAMS[idx] || HOME_CAMS[0] || DEFAULT_HOME_CAM;
+}
+const LOOP_WEATHER = WEATHER[ACTIVE_LOOP.defaultWeather] ? ACTIVE_LOOP.defaultWeather : 'golden';
+
+// 把当前环线的静态文案写进页面（标题、加载页、品牌、首页主标题等）
+function applyLoopStatic() {
+  const L = ACTIVE_LOOP;
+  document.title = L.pageTitle;
+  const meta = document.querySelector('meta[name="description"]');
+  if (meta) meta.setAttribute('content', L.metaDesc);
+  canvas.setAttribute('aria-label', `${L.pageTitle} 3D 场景`);
+  const set = (sel, text) => { const el = $(sel); if (el) el.textContent = text; };
+  set('.loader-kicker', L.loaderKicker);
+  set('.loader-title', L.loaderTitle);
+  set('.brand b', L.brand);
+  set('.brand small', L.brandEn);
+  set('.hero-title', L.heroTitle);
+  set('.hero-sub-text', L.heroSub);
+  set('.hero-sub-en', L.heroEn);
+  set('#loopSwitchName', L.cardName);
+  set('#loopSwitchRegion', `${L.region} · ${L.days}`);
+  set('#footStops', String(STOPS.length));
+  set('#footTrails', String(TRAIL_STOPS.length));
+  const sw = $('#loopSwitchBtn');
+  if (sw) {
+    sw.style.setProperty('--from', L.cardFrom || '#173f38');
+    sw.style.setProperty('--to', L.cardTo || '#b9773e');
+  }
+}
 
 // ---------------------------------------------------------------------------
 // 小工具
@@ -205,8 +227,17 @@ function showToast(title, sub = '', dur = 3200) {
 }
 
 function weatherName(id = APP.weather) { return WEATHER[id]?.name || ''; }
+function escapeHTML(s) {
+  return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
 function assistObj(id = APP.settings.assist) { return ASSISTS.find((a) => a.id === id) || ASSISTS[1]; }
 function paintObj(id = APP.settings.paint) { return PAINTS.find((p) => p.id === id) || PAINTS[0]; }
+function modelObj(id = APP.settings.car) { return carModel(id); }
+// 当前车型可选的车漆
+function modelPaints(id = APP.settings.car) {
+  const m = modelObj(id);
+  return m.paints.map((pid) => PAINTS.find((p) => p.id === pid)).filter(Boolean);
+}
 
 // 渐隐切换
 async function withFade(fn, out = 300, hold = 70) {
@@ -239,13 +270,15 @@ function injectStaticIcons() {
   $('#panelClose').innerHTML = ICON.close;
   $('.touch-steer [data-key="KeyA"]').innerHTML = ICON.chevronLeft;
   $('.touch-steer [data-key="KeyD"]').innerHTML = ICON.chevronRight;
-  const navIcons = { sound: 'sound', help: 'help', fullscreen: 'full', map: 'map', weather: 'clear', paint: 'palette', camera: 'camera', photo: 'photo', pause: 'pause' };
+  const navIcons = { sound: 'sound', help: 'help', fullscreen: 'full', map: 'map', weather: 'clear', paint: 'palette', car: 'car', camera: 'camera', photo: 'photo', pause: 'pause' };
   $$('#navHome button, #navPlay button').forEach((b) => { b.innerHTML = ICON[navIcons[b.dataset.action]] || ''; });
 }
 
 async function boot() {
-  APP.env = makeEnv(WEATHER.golden);
+  APP.weather = LOOP_WEATHER;
+  APP.env = makeEnv(WEATHER[LOOP_WEATHER]);
   injectStaticIcons();
+  applyLoopStatic();
 
   // 恢复设置与存档进度
   const store = loadStore();
@@ -254,7 +287,9 @@ async function boot() {
     APP.settings = { ...APP.settings, ...store.settings };
     APP.settings.assist = ASSISTS.some((a) => a.id === APP.settings.assist) ? APP.settings.assist : 'standard';
     APP.settings.quality = QUALITIES.some((q) => q.id === APP.settings.quality) ? APP.settings.quality : 'balanced';
-    APP.settings.paint = PAINTS.some((p) => p.id === APP.settings.paint) ? APP.settings.paint : 'snow';
+    APP.settings.car = CAR_MODELS.some((m) => m.id === APP.settings.car) ? APP.settings.car : DEFAULT_CAR_ID;
+    APP.settings.paint = PAINTS.some((p) => p.id === APP.settings.paint) ? APP.settings.paint : modelObj().paintDefault;
+    if (!modelObj().paints.includes(APP.settings.paint)) APP.settings.paint = modelObj().paintDefault;
     APP.settings.volume = clamp(Number(APP.settings.volume) || 0, 0, 100);
     APP.settings.muted = !!APP.settings.muted;
   }
@@ -284,11 +319,12 @@ async function boot() {
   camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.25, 16000);
   applyQuality();
 
-  setLoader(26, '正在铺开滇西北的山路');
+  setLoader(26, `正在铺开${ACTIVE_LOOP.loaderRegion}的山路`);
   await new Promise((r) => requestAnimationFrame(() => r()));
-  car = createCar();
+  car = createCar(modelObj().id);
   scene.add(car.root);
   car.setPaint(paintObj().color);
+  audio.engineTone = modelObj().engineTone || 0;
 
   setLoader(42, '正在种下云杉、白杨与村落');
   await new Promise((r) => requestAnimationFrame(() => r()));
@@ -317,10 +353,10 @@ async function boot() {
   await new Promise((r) => requestAnimationFrame(() => r()));
 
   // 环境立即应用
-  APP.weather = 'golden';
+  APP.weather = LOOP_WEATHER;
   APP.envFrom = null;
   APP.envT = 1;
-  APP.weatherTo = makeEnv(WEATHER.golden);
+  APP.weatherTo = makeEnv(WEATHER[LOOP_WEATHER]);
   lerpEnv(APP.env, APP.weatherTo, APP.weatherTo, 0);
   world.applyEnv(APP.env);
   world.land.refreshEnvMap();
@@ -350,20 +386,16 @@ async function boot() {
   requestAnimationFrame(frame);
   // 让首帧先画出来
   await sleep(120);
-  showToast('云岭 · 滇西北环线', '按 ← → 切换出发地，挑好天气与车身颜色，然后开始自驾', 3800);
+  showToast(ACTIVE_LOOP.name, '按 ← → 切换出发地，挑好天气与车身颜色，然后开始自驾', 3800);
 }
 
 function buildDynamicUI() {
   // 首页天气按钮
   const moods = $('#moods');
   moods.innerHTML = WEATHER_ORDER.map((id) => `<button role="tab" data-weather="${id}"><span class="mood-ico">${WEATHER_ICONS[id]}</span><span>${WEATHER[id].name}</span></button>`).join('');
-  // 车身颜色：首页常驻色块 + 游戏内调色盘面板
-  const paintHTML = PAINTS.map((p) => `<button class="paint-pill" data-paint="${p.id}"><i style="background:${p.color}"></i><span>${p.name}</span></button>`).join('');
-  const homePaintList = $('#homePaintList');
-  const popPaintList = $('#paintPopList');
-  if (homePaintList) homePaintList.innerHTML = paintHTML;
-  if (popPaintList) popPaintList.innerHTML = paintHTML;
-  updatePaintUI();
+  // 车型与车身颜色：首页常驻色块 + 游戏内调色盘/车型面板
+  renderPaintLists();
+  renderCarPickers();
   // 仪表盘刻度条
   const tach = $('#tach');
   tach.innerHTML = Array.from({ length: 26 }, (_, i) => `<i${i >= 21 ? ' class="hot"' : ''}></i>`).join('');
@@ -392,6 +424,8 @@ function bindEvents() {
   $('#startBtn').addEventListener('click', () => { if (!audio.ensure()) return; startJourney(); });
   $('#continueBtn').addEventListener('click', () => { if (!audio.ensure()) return; continueJourney(); });
   $('#homeMapBtn').addEventListener('click', () => openPanel('map'));
+  const loopBtn = $('#loopSwitchBtn');
+  if (loopBtn) loopBtn.addEventListener('click', () => { if (audio.ensure()) openPanel('loops'); });
   $('#moods').addEventListener('click', (e) => {
     const b = e.target.closest('button[data-weather]'); if (!b) return;
     if (!audio.ensure()) return;
@@ -403,6 +437,12 @@ function bindEvents() {
     const b = e.target.closest('[data-paint]'); if (!b) return;
     setPaint(b.dataset.paint);
   });
+  // 首页车型选择
+  const homeCars = $('#homeCar');
+  if (homeCars) homeCars.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-car]'); if (!b) return;
+    setModel(b.dataset.car);
+  });
   // 游戏内调色盘快捷面板
   if (paintPopEl) {
     paintPopEl.addEventListener('click', (e) => {
@@ -410,8 +450,18 @@ function bindEvents() {
       setPaint(b.dataset.paint);
     });
   }
-  // 点击调色盘外部任意处收起
+  // 游戏内车型快捷面板
+  if (carPopEl) {
+    carPopEl.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-car]'); if (!b) return;
+      setModel(b.dataset.car);
+    });
+  }
+  // 点击调色盘 / 车型面板外部任意处收起
   document.addEventListener('pointerdown', (e) => {
+    if (carPopEl && carPopEl.classList.contains('open')) {
+      if (!carPopEl.contains(e.target) && !(e.target.closest && e.target.closest('#navPlay button[data-action="car"]'))) closeCarPop();
+    }
     if (!paintPopEl || !paintPopEl.classList.contains('open')) return;
     if (paintPopEl.contains(e.target)) return;
     if (e.target.closest && e.target.closest('#navPlay button[data-action="paint"]')) return;
@@ -534,6 +584,7 @@ function handleAction(action) {
     case 'map': openPanel('map'); break;
     case 'weather': cycleWeather(); break;
     case 'paint': togglePaintPop(); break;
+    case 'car': toggleCarPop(); break;
     case 'camera': cycleCamera(); break;
     case 'photo': enterPhoto(); break;
     case 'pause': openPanel('pause'); break;
@@ -652,8 +703,62 @@ function hazardFlashLevel() {
 }
 
 // ---------------------------------------------------------------------------
-// 车身颜色：首页常驻色块 / 游戏内顶栏调色盘 / 暂停设置共用
+// 车型与车身颜色：首页常驻色块 / 游戏内顶栏车型与调色盘 / 暂停设置共用
 // ---------------------------------------------------------------------------
+function renderPaintLists() {
+  const paintHTML = modelPaints().map((p) => `<button class="paint-pill" data-paint="${p.id}"><i style="background:${p.color}"></i><span>${p.name}</span></button>`).join('');
+  const homePaintList = $('#homePaintList');
+  const popPaintList = $('#paintPopList');
+  if (homePaintList) homePaintList.innerHTML = paintHTML;
+  if (popPaintList) popPaintList.innerHTML = paintHTML;
+  updatePaintUI();
+}
+
+function renderCarPickers() {
+  const cur = APP.settings.car;
+  const homeList = $('#homeCarList');
+  if (homeList) {
+    homeList.innerHTML = CAR_MODELS.map((m) => `<button class="car-pill${m.id === cur ? ' on' : ''}" data-car="${m.id}" aria-pressed="${m.id === cur ? 'true' : 'false'}"><span>${m.short}</span></button>`).join('');
+  }
+  const popList = $('#carPopList');
+  if (popList) {
+    popList.innerHTML = CAR_MODELS.map((m) => {
+      const on = m.id === cur;
+      return `<button class="car-opt${on ? ' on' : ''}" data-car="${m.id}" style="--from:${m.accentFrom};--to:${m.accentTo}" aria-pressed="${on ? 'true' : 'false'}">
+        <span class="car-opt-ico">${ICON.car}</span>
+        <span class="car-opt-txt"><b>${m.name}</b><small>${m.en} · ${m.type}</small></span>
+        ${on ? '<em class="car-opt-cur">当前</em>' : ''}
+      </button>`;
+    }).join('');
+  }
+  updateCarUI();
+}
+
+function updateCarUI() {
+  const cur = APP.settings.car;
+  $$('#homeCarList .car-pill').forEach((b) => {
+    const on = b.dataset.car === cur;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+  $$('#carPopList .car-opt').forEach((b) => {
+    const on = b.dataset.car === cur;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    let em = b.querySelector('.car-opt-cur');
+    if (on && !em) {
+      em = document.createElement('em');
+      em.className = 'car-opt-cur';
+      em.textContent = '当前';
+      b.appendChild(em);
+    } else if (!on && em) {
+      em.remove();
+    }
+  });
+  const btn = $('#navPlay button[data-action="car"]');
+  if (btn) btn.dataset.tip = `切换车型 · 当前${modelObj().name}`;
+}
+
 function updatePaintUI() {
   const cur = APP.settings.paint;
   $$('#homePaintList .paint-pill, #paintPopList .paint-pill').forEach((b) => {
@@ -666,7 +771,7 @@ function updatePaintUI() {
 }
 
 function setPaint(id, opts = {}) {
-  if (!PAINTS.some((p) => p.id === id)) return;
+  if (!modelPaints().some((p) => p.id === id)) return;
   const changed = APP.settings.paint !== id;
   APP.settings.paint = id;
   if (car) car.setPaint(paintObj().color);
@@ -679,8 +784,74 @@ function setPaint(id, opts = {}) {
   }
 }
 
+function setModel(id, opts = {}) {
+  if (!CAR_MODELS.some((m) => m.id === id)) return;
+  const changed = APP.settings.car !== id;
+  APP.settings.car = id;
+  const m = modelObj();
+  let paintChanged = false;
+  // 换车型时默认换回这台车的招牌车漆，用户可以再随手改
+  if (changed && m.paintDefault && APP.settings.paint !== m.paintDefault) {
+    APP.settings.paint = m.paintDefault;
+    paintChanged = true;
+  }
+  if (!m.paints.includes(APP.settings.paint)) {
+    APP.settings.paint = m.paintDefault;
+    paintChanged = true;
+  }
+  if (car) {
+    car.setModel(id);
+    car.setPaint(paintObj().color);
+    if (APP.mode === 'home') {
+      placeHomeCar();
+      snapHomeCamera();
+    } else if (APP.mode === 'play') {
+      placeCarFromState();
+      snapDriveCamera();
+    }
+    car.updateVisual(0, { speed: 0, steer: 0 });
+    car.setLights(APP.lightLevel);
+    car.setFlash(hazardFlashLevel());
+  }
+  audio.engineTone = m.engineTone || 0;
+  persist();
+  renderPaintLists();
+  renderCarPickers();
+  if (APP.modal === 'pause') rerenderPause();
+  if (changed && !opts.silent) {
+    if (audio.ensure()) audio.chime('click');
+    if ((APP.mode === 'home' || APP.mode === 'play') && !APP.modal) {
+      showToast(`座驾 · ${m.name}`, `${m.tagline}${paintChanged ? ` · 车漆换成了${paintObj().name}` : ''}`, 2400);
+    }
+  }
+}
+
+function openCarPop() {
+  if (!carPopEl || APP.mode !== 'play') return;
+  closePaintPop();
+  updateCarUI();
+  carPopEl.classList.add('open');
+  carPopEl.setAttribute('aria-hidden', 'false');
+  const btn = $('#navPlay button[data-action="car"]');
+  if (btn) btn.classList.add('is-active');
+}
+
+function closeCarPop() {
+  if (!carPopEl || !carPopEl.classList.contains('open')) return;
+  carPopEl.classList.remove('open');
+  carPopEl.setAttribute('aria-hidden', 'true');
+  const btn = $('#navPlay button[data-action="car"]');
+  if (btn) btn.classList.remove('is-active');
+}
+
+function toggleCarPop() {
+  if (!carPopEl || APP.mode !== 'play') return;
+  if (carPopEl.classList.contains('open')) closeCarPop(); else openCarPop();
+}
+
 function openPaintPop() {
   if (!paintPopEl || APP.mode !== 'play') return;
+  closeCarPop();
   updatePaintUI();
   paintPopEl.classList.add('open');
   paintPopEl.setAttribute('aria-hidden', 'false');
@@ -872,14 +1043,14 @@ function continueJourney() {
 // 相机
 // ---------------------------------------------------------------------------
 function snapHomeCamera() {
-  const cfg = HOME_CAMS[APP.selectedStop] || HOME_CAMS[0];
+  const cfg = homeCam(APP.selectedStop);
   desiredHomeCamera(APP.camPos, APP.camLook);
   APP.camFov = cfg.fov;
 }
 
 function desiredHomeCamera(outPos, outLook) {
   const st = ROUTE.stop(APP.selectedStop);
-  const cfg = HOME_CAMS[APP.selectedStop] || HOME_CAMS[0];
+  const cfg = homeCam(APP.selectedStop);
   const carPos = car.root.position;
   const dir = _hd;
   if (cfg.target) {
@@ -891,11 +1062,13 @@ function desiredHomeCamera(outPos, outLook) {
   dir.normalize();
   const left = _he.set(dir.z, 0, -dir.x);
   const time = APP.time;
+  // 低矮的车（跑车/轿跑 SUV）把机位按车高收近一点，画面里的车不会显得太小
+  const sizeK = clamp(car.anchor / 2.15, 0.86, 1.0);
   const sway = Math.sin(time * 0.13 + APP.selectedStop * 1.7) * 0.45;
-  _hc.set(0, cfg.height + Math.sin(time * 0.12) * 0.08, 0);
+  _hc.set(0, (cfg.height + Math.sin(time * 0.12) * 0.08) * sizeK, 0);
   outPos.copy(carPos)
-    .addScaledVector(dir, -cfg.dist + Math.sin(time * 0.09 + 0.6) * 0.55)
-    .addScaledVector(left, cfg.leftOff + sway)
+    .addScaledVector(dir, (-cfg.dist + Math.sin(time * 0.09 + 0.6) * 0.55) * sizeK)
+    .addScaledVector(left, (cfg.leftOff + sway) * sizeK)
     .add(_hc);
   _hc.set(0, cfg.lookRise + Math.sin(time * 0.1 + 1) * 0.25, 0);
   outLook.copy(carPos)
@@ -910,7 +1083,7 @@ function updateHome(dt, time) {
   desiredHomeCamera(_ha, _hb);
   APP.camPos.lerp(_ha, 1 - Math.exp(-2.4 * dt));
   APP.camLook.lerp(_hb, 1 - Math.exp(-2.4 * dt));
-  APP.camFov = damp(APP.camFov, (HOME_CAMS[APP.selectedStop] || HOME_CAMS[0]).fov, 3, dt);
+  APP.camFov = damp(APP.camFov, homeCam(APP.selectedStop).fov, 3, dt);
   car.updateVisual(dt, { speed: 0, steer: 0, latVel: 0, accel: 0, braking: 0 });
   const yaw = car.root.rotation.y;
   APP.focus.copy(car.root.position).add(_v1.set(Math.sin(yaw) * 7, 0, Math.cos(yaw) * 7));
@@ -993,31 +1166,32 @@ function desiredDriveCamera(outPos, outLook, time) {
     // 车尾跟随：支持拖动环顾与滚轮缩放
     const dist = (8.8 + sr * 1.8) / Math.sqrt(zoom);
     const ang = yaw + Math.PI + oy;
-    const h = clamp(3.15 + sr * 0.12 + op * 3.4, 1.25, 10.5) / Math.sqrt(zoom * 0.6 + 0.4);
+    const h = clamp(car.anchor + 1.0 + sr * 0.12 + op * 3.4, 1.25, 10.5) / Math.sqrt(zoom * 0.6 + 0.4);
     outPos.set(carPos.x + Math.sin(ang) * dist, carPos.y + h, carPos.z + Math.cos(ang) * dist);
     const cosO = Math.cos(oy);
     const ahead = 9.5 * cosO * (cosO > 0 ? 1 : 0.55);
-    outLook.copy(carPos).addScaledVector(fwd, ahead).add(_cy.set(0, 1.72 + op * 2.4, 0));
+    outLook.copy(carPos).addScaledVector(fwd, ahead).add(_cy.set(0, car.lookY + op * 2.4, 0));
     fov = 56 + sr * 5;
   } else if (mode === 1) {
     const dist = 16.2 / Math.sqrt(zoom);
     const ang = yaw + Math.PI + oy;
-    outPos.set(carPos.x + Math.sin(ang) * dist, carPos.y + 7.0 + op * 5.0, carPos.z + Math.cos(ang) * dist);
+    outPos.set(carPos.x + Math.sin(ang) * dist, carPos.y + car.anchor + 4.85 + op * 5.0, carPos.z + Math.cos(ang) * dist);
     const cosO = Math.cos(oy);
-    outLook.copy(carPos).addScaledVector(fwd, 11.5 * cosO * (cosO > 0 ? 1 : 0.5)).add(_cy.set(0, 2.4 + op * 2, 0));
+    outLook.copy(carPos).addScaledVector(fwd, 11.5 * cosO * (cosO > 0 ? 1 : 0.5)).add(_cy.set(0, car.anchor + 0.25 + op * 2, 0));
     fov = 46;
   } else if (mode === 2) {
     // 前挡驾驶视线：眼睛落在中国驾驶席（左侧）的前挡风玻璃后方，略微偏左，
-    // 视线越过引擎盖看路；不再是悬在车顶上方的高机位。
+    // 视线越过引擎盖看路；不再是悬在车顶上方的高机位。眼位随车型变化。
+    const eye = car.eye;
     outPos.copy(carPos)
-      .addScaledVector(right, -CAR_EYE.left)
-      .addScaledVector(fwd, CAR_EYE.back);
-    outPos.y += CAR_EYE.height;
+      .addScaledVector(right, -eye.left)
+      .addScaledVector(fwd, eye.back);
+    outPos.y += eye.height;
     const ang = yaw + oy * 0.9;
     const lookDist = 18;
     outLook.set(
       outPos.x + Math.sin(ang) * lookDist,
-      outPos.y - CAR_EYE.lookDown + op * 5.4,
+      outPos.y - eye.lookDown + op * 5.4,
       outPos.z + Math.cos(ang) * lookDist,
     );
     fov = 60 + sr * 4;
@@ -1026,14 +1200,14 @@ function desiredDriveCamera(outPos, outLook, time) {
     // 电影巡航：围着车慢慢转
     const ang = yaw + 2.3 + Math.sin(time * 0.065) * 0.62;
     const dist = 10.6 + Math.sin(time * 0.047 + 0.8) * 1.5;
-    const h = 2.75 + Math.sin(time * 0.08) * 0.5;
+    const h = car.anchor + 0.6 + Math.sin(time * 0.08) * 0.5;
     outPos.set(carPos.x + Math.sin(ang) * dist, carPos.y + h, carPos.z + Math.cos(ang) * dist);
-    outLook.copy(carPos).addScaledVector(fwd, 0.6).add(_cy.set(0, 1.55, 0));
+    outLook.copy(carPos).addScaledVector(fwd, 0.6).add(_cy.set(0, car.lookY - 0.15, 0));
     fov = 42;
     return;
   }
   // 防穿地/穿墙：沿车顶到镜头的视线检查真实地形网格与路面
-  _camAnchor.set(carPos.x, carPos.y + 2.15, carPos.z);
+  _camAnchor.set(carPos.x, carPos.y + car.anchor, carPos.z);
   keepCameraClear(_camAnchor, outPos, mode === 1 ? 1.2 : 0.95, 0.26);
 }
 
@@ -1073,7 +1247,7 @@ function updateDriveCamera(dt, time) {
   if (APP.cam.mode === 2) return;
   // 插值后的位置再用同一套规则校正一次（换视角、下坡、靠山一侧拖镜头时防穿模）
   const cp = car.root.position;
-  _camAnchor.set(cp.x, cp.y + 2.15, cp.z);
+  _camAnchor.set(cp.x, cp.y + car.anchor, cp.z);
   keepCameraClear(_camAnchor, APP.camPos, APP.cam.mode === 2 ? 0.85 : 0.92, 0.2);
 }
 
@@ -1140,6 +1314,7 @@ function startJourney(resume = null) {
     if (APP.weather !== weather) setWeather(weather, { immediate: true });
     APP.modal = null;
     panelEl.classList.remove('open');
+    document.body.classList.remove('sheet-open');
     setMode('play');
     appEl.dataset.mode = 'play';
     placeCarFromState();
@@ -1169,21 +1344,21 @@ function startJourney(resume = null) {
 // ---------------------------------------------------------------------------
 // 车辆位姿与驾驶
 // ---------------------------------------------------------------------------
-// 前后轮轴在车身局部坐标里的 z 偏移（与 car.js 轮位一致）
-const CAR_AXLE_F = 1.52;
-const CAR_AXLE_R = -1.43;
+// 前后轮轴在车身局部坐标里的 z 偏移随车型变化（见 car.js / carmodels.js 的 axleF / axleR）
 /**
  * 把车摆到路面上：用前后轴各自的路面高度求纵向坡度，车身绕横向轴俯仰，
  * 并调整根节点高度让前后轮接地点同时落在路面上（避免上坡时前轮陷进沥青）。
  */
 function poseCarOnRoad(root, s, lat, lift, yaw) {
-  const yF = ROUTE.posAt(s + CAR_AXLE_F, lat, lift).y;
-  const yR = ROUTE.posAt(s + CAR_AXLE_R, lat, lift).y;
-  const slope = (yF - yR) / (CAR_AXLE_F - CAR_AXLE_R);
+  const axleF = car.axleF;
+  const axleR = car.axleR;
+  const yF = ROUTE.posAt(s + axleF, lat, lift).y;
+  const yR = ROUTE.posAt(s + axleR, lat, lift).y;
+  const slope = (yF - yR) / (axleF - axleR);
   const c = Math.sqrt(1 + slope * slope);
   root.position.copy(ROUTE.posAt(s, lat, lift));
   // 轮心到接地点沿车身法向计算，按前后轮误差平方最小取根节点高度
-  root.position.y = 0.5 * (yF + yR - (CAR_AXLE_F + CAR_AXLE_R) * slope / c);
+  root.position.y = 0.5 * (yF + yR - (axleF + axleR) * slope / c);
   root.rotation.order = 'YXZ';
   root.rotation.set(-Math.atan(slope), yaw, 0);
 }
@@ -1728,7 +1903,10 @@ function openPanel(type, opts = {}) {
   renderPanel(type);
   panelEl.classList.add('open');
   panelEl.setAttribute('aria-hidden', 'false');
+  document.body.classList.add('sheet-open');
   panelCard.scrollTop = 0;
+  const sideEl = $('.map-side', panelContent);
+  if (sideEl) sideEl.scrollTop = 0;
   if (audio.ctx) audio.chime('click');
 }
 
@@ -1737,6 +1915,7 @@ function closePanel(silent = false) {
   APP.modal = null;
   panelEl.classList.remove('open');
   panelEl.setAttribute('aria-hidden', 'true');
+  document.body.classList.remove('sheet-open');
   keys.clear();
   touchKeys.clear();
   if (!silent && audio.ctx) audio.chime('click');
@@ -1747,11 +1926,50 @@ function renderPanel(type) {
   if (type === 'pause') panelContent.innerHTML = pauseHTML();
   else if (type === 'guide') panelContent.innerHTML = guideHTML();
   else if (type === 'map') panelContent.innerHTML = mapHTML();
+  else if (type === 'loops') panelContent.innerHTML = loopsHTML();
+}
+
+function loopsHTML() {
+  const cards = LOOPS.map((L) => {
+    const cur = L.id === LOOP_ID;
+    const trails = L.stops.filter((s) => s.trail).length;
+    const ico = ICON[L.icon] || ICON.mountain;
+    return `<button class="loop-card${cur ? ' on' : ''}" data-act="loop-pick" data-val="${L.id}" style="--from:${L.cardFrom};--to:${L.cardTo}">
+      <span class="loop-card-top">
+        <span class="loop-card-ico">${ico}</span>
+        <span class="loop-card-region">${L.region}</span>
+        ${cur ? '<em class="loop-card-cur">当前环线</em>' : ''}
+      </span>
+      <b class="loop-card-name">${L.cardName}</b>
+      <small class="loop-card-en">${L.brandEn}</small>
+      <span class="loop-card-tag">${L.tagline}</span>
+      <span class="loop-card-desc">${L.cardDesc}</span>
+      <span class="loop-card-meta"><span>${L.stops.length} 站</span><i></i><span>${trails} 条步道</span><i></i><span>${L.days}</span><i></i><span>${L.realKm}</span></span>
+    </button>`;
+  }).join('');
+  return `
+  <span class="panel-kicker">CHOOSE A LOOP&nbsp;&nbsp;/&nbsp;&nbsp;切换自驾环线</span>
+  <h2 class="panel-title">换一条环线，<br>换一片山河。</h2>
+  <p class="panel-lede">每条环线都有独立的路线、风景与旅程手账。切换后整页会重新载入，当前环线的进度会留在本机，随时可以回来继续。</p>
+  <div class="loop-grid">${cards}</div>`;
+}
+
+function switchLoop(id) {
+  const target = LOOPS.find((l) => l.id === id);
+  if (!target) return;
+  if (id === LOOP_ID) { closePanel(); return; }
+  if (APP.progressActive) persist();
+  try { localStorage.setItem(LOOP_KEY, id); } catch (err) { /* 忽略隐私模式下的存储失败 */ }
+  keys.clear();
+  touchKeys.clear();
+  fadeEl.classList.add('on');
+  setTimeout(() => { location.reload(); }, 260);
 }
 
 function pauseHTML() {
   const assist = assistObj();
   const paint = paintObj();
+  const model = modelObj();
   const c = APP.car;
   const travelled = (c.s * ROUTE.kmPerUnit).toFixed(1);
   return `
@@ -1762,8 +1980,8 @@ function pauseHTML() {
       <p class="panel-lede">山路不会跑。把车窗摇下来，听一会儿风，再决定下一段往哪里开。</p>
       <div class="pause-stats">
         <div><b>${travelled}<small>km</small></b><span>本次已行驶</span></div>
-        <div><b>${APP.visited.size}<small>/ 13</small></b><span>已点亮的地</span></div>
-        <div><b>${APP.trailsDone.size}<small>/ 5</small></b><span>已走完的步道</span></div>
+        <div><b>${APP.visited.size}<small>/ ${STOPS.length}</small></b><span>已点亮的地</span></div>
+        <div><b>${APP.trailsDone.size}<small>/ ${TRAIL_STOPS.length}</small></b><span>已走完的步道</span></div>
       </div>
       <div class="menu-list">
         <button class="menu-btn primary" data-act="resume"><span class="left">${ICON.play}继续旅程</span><span class="shortcut">Esc</span></button>
@@ -1771,6 +1989,7 @@ function pauseHTML() {
         <button class="menu-btn" data-act="photo"><span class="left">${ICON.camera}拍照模式</span><span class="shortcut">H</span></button>
         <button class="menu-btn" data-act="guide"><span class="left">${ICON.help}操作说明</span><span class="shortcut">K</span></button>
         <button class="menu-btn" data-act="restart"><span class="left">${ICON.reset}从本段起点重新出发</span></button>
+        <button class="menu-btn" data-act="loops"><span class="left">${ICON.loop}切换自驾环线</span><span class="shortcut">${escapeHTML(ACTIVE_LOOP.cardName)}</span></button>
         <button class="menu-btn danger" data-act="home"><span class="left">${ICON.home}返回标题</span></button>
       </div>
     </div>
@@ -1786,8 +2005,13 @@ function pauseHTML() {
         <div class="seg">${QUALITIES.map((q) => `<button data-act="quality" data-val="${q.id}" class="${q.id === APP.settings.quality ? 'on' : ''}">${q.name}</button>`).join('')}</div>
       </div>
       <div class="setting">
+        <div class="setting-head"><span>车型</span><small>${model.name} · ${model.type}</small></div>
+        <div class="car-picks">${CAR_MODELS.map((m) => `<button class="car-pick ${m.id === APP.settings.car ? 'on' : ''}" data-act="car" data-val="${m.id}">${m.short}</button>`).join('')}</div>
+        <p class="setting-desc">${model.tagline}。${model.desc}</p>
+      </div>
+      <div class="setting">
         <div class="setting-head"><span>车身颜色</span><small>${paint.name}</small></div>
-        <div class="swatches">${PAINTS.map((p) => `<button class="swatch ${p.id === APP.settings.paint ? 'on' : ''}" data-act="paint" data-val="${p.id}"><i style="background:${p.color}"></i>${p.name}</button>`).join('')}</div>
+        <div class="swatches">${modelPaints().map((p) => `<button class="swatch ${p.id === APP.settings.paint ? 'on' : ''}" data-act="paint" data-val="${p.id}"><i style="background:${p.color}"></i>${p.name}</button>`).join('')}</div>
       </div>
       <div class="setting">
         <div class="setting-head"><span>主音量</span><small>${APP.settings.muted ? '已静音' : `${APP.settings.volume}%`}</small></div>
@@ -1803,14 +2027,14 @@ function guideHTML() {
     ['油门 / 前进', ['W', '↑']], ['刹车 / 倒车', ['S', '↓']], ['转向 / 步行移动', ['A', 'D']],
     ['手刹', ['空格']], ['停车观景 / 上车', ['F']], ['切换视角 / 环顾', ['C', '拖动']],
     ['自动巡航', ['G']], ['切换天气', ['T']], ['车灯', ['L']], ['鸣笛', ['B']], ['双闪', ['X']], ['回到车道', ['R']],
-    ['环线地图', ['N']], ['拍照模式 / 保存', ['H', 'P']], ['声音', ['M']], ['暂停 / 操作说明', ['Esc', 'K']],
+    ['环线地图 / 收起', ['N']], ['拍照模式 / 保存', ['H', 'P']], ['声音', ['M']], ['暂停 / 操作说明', ['Esc', 'K']],
   ];
   return `
   <div class="guide-grid">
     <div>
       <span class="panel-kicker">HOW TO DRIVE&nbsp;&nbsp;/&nbsp;&nbsp;操作说明</span>
       <h2 class="panel-title">把方向盘<br>交给山路。</h2>
-      <p class="panel-lede">不用赶路。这条环线没有计时，也没有失败——只有 13 处值得停下来的地方，和 5 条通往风景里的步道。</p>
+      <p class="panel-lede">不用赶路。这条环线没有计时，也没有失败——只有 ${STOPS.length} 处值得停下来的地方，和 ${TRAIL_STOPS.length} 条通往风景里的步道。</p>
       <div class="bind-list">
         ${rows.map(([label, ks]) => `<div class="bind-row"><span>${label}</span><span class="bind-keys">${ks.map((k) => `<kbd>${k}</kbd>`).join('')}</span></div>`).join('')}
       </div>
@@ -1818,22 +2042,46 @@ function guideHTML() {
     </div>
     <div class="guide-tips">
       <h4>给第一次上路的你</h4>
-      <div class="tip"><b>1</b><div><strong>先选一个天气再出发</strong><p>首页底部可以切换晴空、山雨、雨后、飞雪、日照金山、晚霞和星夜；出发地下面一排「车身颜色」色块能随手换车漆。上路后按 T 随时换天气，右上角调色盘按钮也能换车身颜色。想看雪峰变成金色，选“日照金山”，想看雨线和落雪就选“山雨”或“飞雪”。</p></div></div>
+      <div class="tip"><b>1</b><div><strong>先选好座驾、天气与车漆再出发</strong><p>首页底部可以切换晴空、山雨、雨后、飞雪、日照金山、晚霞和星夜；出发地上面一排「车型」能换 6 款座驾（奔驰大G、保时捷卡宴、路虎揽胜、仰望 U8、兰博基尼 Urus、法拉利 Purosangue），下面一排色块是每款车各自的车漆。上路后按 T 随时换天气，右上角的小车和调色盘按钮也能随时换车型、换车漆。想看雪峰变成金色，选“日照金山”，想看雨线和落雪就选“山雨”或“飞雪”。</p></div></div>
       <div class="tip"><b>2</b><div><strong>沿着右侧车道，弯前松一点油</strong><p>W 加速、S 刹车、A/D 并线。速度太快会擦到护栏，按 R 回到右侧车道。对向车道会有班车、皮卡和小车迎面驶来，夜里还亮着大灯——压过去会擦碰掉速，被顶回右侧。按 L 切换车灯，按 B 鸣笛，按 X 双闪（大灯连闪两下）。标准辅助会帮你轻轻修正方向。</p></div></div>
       <div class="tip"><b>3</b><div><strong>想偷懒就按 G 巡航</strong><p>自动沿环线行驶，弯道自动减速。在地图上选定目的地后，巡航会把你送到门口并停稳。</p></div></div>
       <div class="tip"><b>4</b><div><strong>看到观景港湾，减速停稳按 F</strong><p>车会自己泊进车位。沿着栈道或石阶走到尽头，按 F 观景——风景会收进你的旅程手账，并触发拍照机位。</p></div></div>
-      <div class="tip"><b>5</b><div><strong>按 H 进入拍照模式</strong><p>隐藏所有界面，拖动环绕车身、滚轮变焦，按 P 保存一张带“云岭”水印的旅行照片。</p></div></div>
+      <div class="tip"><b>5</b><div><strong>按 H 进入拍照模式</strong><p>隐藏所有界面，拖动环绕车身、滚轮变焦，按 P 保存一张带“${escapeHTML(ACTIVE_LOOP.watermark)}”水印的旅行照片。</p></div></div>
     </div>
   </div>`;
 }
 
 // ---- 地图 ----
+function smoothPolyline(pts, mx, my) {
+  if (!pts || pts.length < 2) return '';
+  const P = pts.map(([x, z]) => [mx(x), my(z)]);
+  let d = `M ${P[0][0].toFixed(1)} ${P[0][1].toFixed(1)}`;
+  for (let i = 0; i < P.length - 1; i++) {
+    const p0 = P[Math.max(0, i - 1)];
+    const p1 = P[i];
+    const p2 = P[i + 1];
+    const p3 = P[Math.min(P.length - 1, i + 2)];
+    const c1x = p1[0] + (p2[0] - p0[0]) / 6;
+    const c1y = p1[1] + (p2[1] - p0[1]) / 6;
+    const c2x = p2[0] - (p3[0] - p1[0]) / 6;
+    const c2y = p2[1] - (p3[1] - p1[1]) / 6;
+    d += ` C ${c1x.toFixed(1)} ${c1y.toFixed(1)}, ${c2x.toFixed(1)} ${c2y.toFixed(1)}, ${p2[0].toFixed(1)} ${p2[1].toFixed(1)}`;
+  }
+  return d;
+}
+
 function buildMapSvg() {
   const stops = ROUTE.stops;
+  const decor = ACTIVE_LOOP.map || {};
   const W = 900, H = 780;
   // 以路线包围盒适配到地图区域
   let minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9;
   for (const s of ROUTE.samples) { minX = Math.min(minX, s.x); maxX = Math.max(maxX, s.x); minZ = Math.min(minZ, s.z); maxZ = Math.max(maxZ, s.z); }
+  // 把湖泊也纳入取景，避免盐湖等偏离环线的湖被画框裁掉
+  for (const l of LAKES) {
+    minX = Math.min(minX, l.cx - l.rx * 1.06); maxX = Math.max(maxX, l.cx + l.rx * 1.06);
+    minZ = Math.min(minZ, l.cz - l.rz * 1.06); maxZ = Math.max(maxZ, l.cz + l.rz * 1.06);
+  }
   const padL = 86, padR = 86, padT = 86, padB = 105;
   const sc = Math.min((W - padL - padR) / (maxX - minX), (H - padT - padB) / (maxZ - minZ));
   const ox = (W - (maxX - minX) * sc) / 2 - minX * sc;
@@ -1850,11 +2098,9 @@ function buildMapSvg() {
     }
     return str + 'Z';
   })();
-  const lakeSvg = LAKES_MAP.map((l) => `<g transform="translate(${mx(l.cx).toFixed(1)} ${my(l.cz).toFixed(1)}) rotate(${l.rot})"><ellipse class="map-lake" cx="0" cy="0" rx="${(l.rx * sc).toFixed(1)}" ry="${(l.rz * sc).toFixed(1)}" /><text class="map-lake-label" x="0" y="4" text-anchor="middle">${l.name}</text></g>`).join('');
+  const lakeSvg = LAKES.map((l) => `<g transform="translate(${mx(l.cx).toFixed(1)} ${my(l.cz).toFixed(1)}) rotate(${l.rot || 0})"><ellipse class="map-lake" cx="0" cy="0" rx="${(l.rx * sc).toFixed(1)}" ry="${(l.rz * sc).toFixed(1)}" /><text class="map-lake-label" x="0" y="4" text-anchor="middle">${l.name}</text></g>`).join('');
   // 等高线装饰
-  const hills = [
-    [1060, -720, 120], [-430, -115, 135], [110, 665, 110], [590, 60, 80],
-  ];
+  const hills = decor.contours || [];
   let contours = '';
   hills.forEach(([hx, hz, rr], hi) => {
     for (let k = 1; k <= 4; k++) {
@@ -1864,16 +2110,28 @@ function buildMapSvg() {
     }
   });
   // 山名标签
-  const labels = [
-    [1060, -780, '玉龙雪山'], [-430, -170, '梅里雪山'], [110, 725, '白马雪山'], [620, 140, '小中甸草甸'],
-  ];
+  const labels = decor.labels || [];
   const terrainLabels = labels.map(([lx, lz, text]) => `<text class="map-terrain-label" x="${mx(lx).toFixed(1)}" y="${my(lz).toFixed(1)}" text-anchor="middle">${text}</text>`).join('');
-  // 站点标签偏移
-  const LOFF = [
-    [-2, -27, 'middle'], [24, 9, 'start'], [24, -2, 'start'], [22, 17, 'start'], [20, 24, 'start'],
-    [0, 33, 'middle'], [-22, 18, 'end'], [-24, 7, 'end'], [-24, -3, 'end'], [-24, -11, 'end'],
-    [-24, -6, 'end'], [-14, -23, 'end'], [0, -29, 'middle'],
-  ];
+  // 站点标签偏移（未单独配置时按相对环线中心的方向朝外摆）
+  let LOFF = decor.labelOffsets;
+  if (!LOFF || !LOFF.length) {
+    const ccx = stops.reduce((a, s) => a + s.pos.x, 0) / stops.length;
+    const ccz = stops.reduce((a, s) => a + s.pos.z, 0) / stops.length;
+    LOFF = stops.map((s, i) => {
+      const px = mx(s.pos.x), py = my(s.pos.z);
+      const ang = Math.atan2(s.pos.z - ccz, s.pos.x - ccx) + (i % 2 ? 0.26 : -0.26);
+      let dx = Math.cos(ang) * 26;
+      let dz = Math.sin(ang) * 26 + 4;
+      let anchor = dx >= 0 ? 'start' : 'end';
+      // 靠近画框左右边缘时把标签翻到内侧，避免长站名被裁切
+      if (px > W - 150) { dx = -Math.abs(dx) - 6; anchor = 'end'; }
+      else if (px < 110) { dx = Math.abs(dx) + 6; anchor = 'start'; }
+      if (py + dz > H - padB + 18) dz = -Math.abs(dz) - 8;
+      else if (py + dz < padT - 34) dz = Math.abs(dz) + 10;
+      return [Math.round(dx), Math.round(dz), anchor];
+    });
+  }
+  const riverD = smoothPolyline(decor.river, mx, my);
   const nodes = stops.map((st, i) => {
     const x = mx(st.pos.x), y = my(st.pos.z);
     const off = LOFF[i] || [22, 0, 'start'];
@@ -1902,7 +2160,7 @@ function buildMapSvg() {
     </g>`;
   }
   // 指北针
-  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="滇西北环线地图">
+  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${ACTIVE_LOOP.mapAria || ACTIVE_LOOP.mapTitle}">
     <defs>
       <pattern id="mapDots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="rgba(34,54,46,0.12)"/></pattern>
       <radialGradient id="mapFade" cx="50%" cy="48%" r="62%"><stop offset="0%" stop-color="#f3ebdb"/><stop offset="100%" stop-color="#e7dcc7"/></radialGradient>
@@ -1911,7 +2169,7 @@ function buildMapSvg() {
     <rect width="${W}" height="${H}" fill="url(#mapDots)" opacity="0.7" />
     <g>${contours}</g>
     ${lakeSvg}
-    <path class="map-river" d="M ${mx(1090).toFixed(1)} ${my(-260).toFixed(1)} C ${mx(1130).toFixed(1)} ${my(-160).toFixed(1)}, ${mx(1030).toFixed(1)} ${my(-60).toFixed(1)}, ${mx(1080).toFixed(1)} ${my(60).toFixed(1)} S ${mx(760).toFixed(1)} ${my(310).toFixed(1)}, ${mx(560).toFixed(1)} ${my(470).toFixed(1)}" />
+    ${riverD ? `<path class="map-river" d="${riverD}" />` : ''}
     ${terrainLabels}
     <path class="map-route-shadow" d="${d}" />
     <path class="map-route-casing" d="${d}" />
@@ -1925,11 +2183,6 @@ function buildMapSvg() {
     </g>
   </svg>`;
 }
-
-const LAKES_MAP = [
-  { name: '洱海', cx: -45, cz: -65, rx: 135, rz: 86, rot: 24 },
-  { name: '纳帕海', cx: 775, cz: 550, rx: 165, rz: 105, rot: -17 },
-];
 
 function mapHTML() {
   const sel = ROUTE.stop(APP.mapSelected);
@@ -1952,10 +2205,10 @@ function mapHTML() {
   <div class="map-layout">
     <aside class="map-side">
       <span class="panel-kicker">ROUTE MAP&nbsp;&nbsp;/&nbsp;&nbsp;环线地图</span>
-      <h2 class="panel-title">滇西北环线</h2>
-      <p class="map-summary">自<b>玉龙雪山</b>起，经虎跳峡、香格里拉、梅里雪山、大理与丽江，绕行一周 <b>${fmtKm(ROUTE.totalKm)}</b>。<br>13 个停靠点，5 条观景步道。${isHome ? '点选一处，把它设为出发地。' : '点选一处，设为目的地或直接从这里继续。'}</p>
+      <h2 class="panel-title">${ACTIVE_LOOP.mapTitle}</h2>
+      <p class="map-summary">${(ACTIVE_LOOP.mapSummary || '').replace('{km}', fmtKm(ROUTE.totalKm))}<br>${STOPS.length} 个停靠点，${TRAIL_STOPS.length} 条观景步道。${isHome ? '点选一处，把它设为出发地。' : '点选一处，设为目的地或直接从这里继续。'}</p>
       <div class="map-stop">
-        <div class="map-stop-head"><span class="map-stop-no">${String(sel.index + 1).padStart(2, '0')} / 13</span><span class="map-stop-en">${sel.en}</span></div>
+        <div class="map-stop-head"><span class="map-stop-no">${String(sel.index + 1).padStart(2, '0')} / ${STOPS.length}</span><span class="map-stop-en">${sel.en}</span></div>
         <h3>${sel.name}</h3>
         <div class="map-tagline">${sel.tagline}</div>
         <div class="map-tags">${sel.tags}</div>
@@ -1975,13 +2228,19 @@ function mapHTML() {
       <div class="map-legend">
         <span><i></i>未到</span><span><i class="done"></i>已点亮</span><span><i class="on"></i>当前选中</span>
       </div>
-      <div class="map-credit">YUNLING OVERLAND · 手绘示意，非实际比例</div>
+      <div class="map-credit">${ACTIVE_LOOP.credit}</div>
     </div>
   </div>`;
 }
 
 function handlePanelAction(act, val, el) {
   switch (act) {
+    case 'loops':
+      openPanel('loops');
+      break;
+    case 'loop-pick':
+      switchLoop(val);
+      break;
     case 'resume':
       closePanel();
       break;
@@ -2031,6 +2290,9 @@ function handlePanelAction(act, val, el) {
       break;
     case 'paint':
       setPaint(val);
+      break;
+    case 'car':
+      setModel(val);
       break;
     case 'map-go': {
       const idx = clamp(Number(val) || 0, 0, ROUTE.stops.length - 1);
@@ -2140,7 +2402,7 @@ function resetJourney() {
     persist();
   }, 280, 70);
   setTimeout(() => {
-    if (APP.mode === 'play') showToast(`重新出发 · ${st.name}`, '手账已清空，13 处风景重新等你点亮', 3200);
+    if (APP.mode === 'play') showToast(`重新出发 · ${st.name}`, `手账已清空，${STOPS.length} 处风景重新等你点亮`, 3200);
   }, 620);
 }
 
@@ -2160,7 +2422,7 @@ function enterPhoto() {
   touchKeys.clear();
   promptEl.classList.remove('on');
   APP.lastPromptText = '';
-  const target = _v1.copy(car.root.position).add(_v2.set(0, 1.35, 0));
+  const target = _v1.copy(car.root.position).add(_v2.set(0, car.photoY, 0));
   APP.photo.target.copy(target);
   const rel = _v3.copy(APP.camPos).sub(target);
   const len = Math.max(4, rel.length());
@@ -2230,7 +2492,7 @@ async function savePhoto() {
     ctx.fillStyle = 'rgba(247,239,223,0.95)';
     ctx.textBaseline = 'alphabetic';
     ctx.font = `900 ${Math.round(44 * u)}px "Noto Serif SC", "Songti SC", SimSun, serif`;
-    ctx.fillText('云岭', 46 * u, h - 40 * u);
+    ctx.fillText(ACTIVE_LOOP.watermark, 46 * u, h - 40 * u);
     ctx.fillStyle = 'rgba(255,182,92,0.95)';
     ctx.fillRect(46 * u + 116 * u, h - 72 * u, 1.5 * u, 32 * u);
     ctx.fillStyle = 'rgba(247,239,223,0.88)';
@@ -2242,18 +2504,18 @@ async function savePhoto() {
     ctx.fillText(`${st.name} · ${weatherName()} · ${stamp}`, 46 * u + 132 * u, h - 58 * u);
     ctx.fillStyle = 'rgba(247,239,223,0.58)';
     ctx.font = `500 ${Math.round(12 * u)}px "Noto Sans SC", "Microsoft YaHei", sans-serif`;
-    ctx.fillText('YUNLING OVERLAND  /  滇西北环线', 46 * u + 132 * u, h - 36 * u);
+    ctx.fillText(ACTIVE_LOOP.watermarkEn, 46 * u + 132 * u, h - 36 * u);
     const blob = await new Promise((resolve) => off.toBlob(resolve, 'image/jpeg', 0.93));
     if (!blob) throw new Error('toBlob failed');
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `云岭-${st.name}-${weatherName()}-${Date.now()}.jpg`;
+    a.download = `${ACTIVE_LOOP.watermark}-${st.name}-${weatherName()}-${Date.now()}.jpg`;
     document.body.appendChild(a);
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
-    showToast('照片已保存', `云岭 · ${st.name} · ${weatherName()}`, 2600);
+    showToast('照片已保存', `${ACTIVE_LOOP.watermark} · ${st.name} · ${weatherName()}`, 2600);
     if (audio.ctx) audio.chime('stamp');
   } catch (err) {
     console.error('保存照片失败', err);
@@ -2284,7 +2546,7 @@ function updateProgressStopsUI() {
     dot.classList.toggle('current', APP.mode !== 'home' && near.dist < 26 && idx === near.index);
   }
   const cnt = $('#stampCount');
-  if (cnt) cnt.textContent = `已点亮 ${APP.visited.size} / 13 地 · 步道 ${APP.trailsDone.size} / 5`;
+  if (cnt) cnt.textContent = `已点亮 ${APP.visited.size} / ${STOPS.length} 地 · 步道 ${APP.trailsDone.size} / ${TRAIL_STOPS.length}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -2504,7 +2766,11 @@ function onKeyDown(e) {
     handleEscape();
     return;
   }
-  if (APP.modal) return;
+  if (APP.modal) {
+    // 地图打开时再按一次 N 直接收起（右上角关闭按钮仍保留）
+    if (e.code === 'KeyN' && APP.modal === 'map') { e.preventDefault(); closePanel(); }
+    return;
+  }
   keys.add(e.code);
   if (e.repeat) return;
   switch (e.code) {
@@ -2572,6 +2838,7 @@ function onKeyDown(e) {
 }
 
 function handleEscape() {
+  if (carPopEl && carPopEl.classList.contains('open')) { closeCarPop(); return; }
   if (paintPopEl && paintPopEl.classList.contains('open')) { closePaintPop(); return; }
   if (APP.modal) { closePanel(); return; }
   if (APP.mode === 'photo') { exitPhoto(); return; }
@@ -2770,6 +3037,7 @@ function exposeDebug() {
         mode: APP.mode, modal: APP.modal, s: APP.car.s, lat: APP.car.lat, speed: APP.car.speed,
         cruise: APP.car.cruise, destination: APP.destination, weather: APP.weather,
         visited: [...APP.visited], trails: [...APP.trailsDone], camMode: APP.cam.mode,
+        carModel: APP.settings.car, paint: APP.settings.paint,
       };
     },
     get traffic() { return traffic; },
@@ -2783,8 +3051,11 @@ function exposeDebug() {
     setLight: (m) => { APP.lightMode = m; },
     hazard: () => triggerHazard(),
     setPaint: (id) => setPaint(id, { silent: true }),
+    setModel: (id) => setModel(id, { silent: true }),
     openPaint: () => openPaintPop(),
     closePaint: () => closePaintPop(),
+    openCar: () => openCarPop(),
+    closeCar: () => closeCarPop(),
   };
 }
 

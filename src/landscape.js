@@ -3,54 +3,14 @@
 import * as THREE from 'three';
 import { ROUTE, ROAD_HALF } from './route.js';
 import { STOPS } from './data.js';
+import { ACTIVE_LOOP } from './loops.js';
 import { clamp, lerp, smoothstep, fbm2, noise2, mulberry32, TAU } from './util.js';
 import { makeCloudTexture } from './textures.js';
 
-export const LAKES = [
-  { name: '洱海', cx: -45, cz: -65, rx: 135, rz: 86, level: 25.0, seed: 1.7, flow: 0.025, ripple: 0.11, foam: 0.0 },
-  { name: '纳帕海', cx: 775, cz: 550, rx: 165, rz: 105, level: 87.0, seed: 4.3, flow: 0.02, ripple: 0.1, foam: 0.0 },
-];
-
-export const PEAKS = [
-  // 玉龙雪山
-  { x: 1060, z: -720, h: 470, r: 235, snow: 0.4, seed: 11 },
-  { x: 1225, z: -815, h: 390, r: 200, snow: 0.43, seed: 12 },
-  { x: 945, z: -835, h: 350, r: 190, snow: 0.45, seed: 13 },
-  { x: 1310, z: -625, h: 295, r: 170, snow: 0.48, seed: 14 },
-  { x: 925, z: -645, h: 270, r: 165, snow: 0.5, seed: 15 },
-  // 梅里雪山
-  { x: -430, z: -115, h: 505, r: 262, snow: 0.37, seed: 21 },
-  { x: -585, z: -25, h: 432, r: 225, snow: 0.4, seed: 22 },
-  { x: -300, z: -215, h: 392, r: 205, snow: 0.42, seed: 23 },
-  { x: -665, z: -215, h: 360, r: 200, snow: 0.44, seed: 24 },
-  { x: -490, z: -290, h: 350, r: 190, snow: 0.45, seed: 25 },
-  // 白马雪山
-  { x: 110, z: 665, h: 400, r: 225, snow: 0.47, seed: 31 },
-  { x: 260, z: 735, h: 325, r: 190, snow: 0.5, seed: 32 },
-  { x: -40, z: 715, h: 305, r: 180, snow: 0.52, seed: 33 },
-  // 虎跳峡两侧
-  { x: 1470, z: -290, h: 300, r: 200, snow: 0.64, seed: 41 },
-  { x: 1500, z: -70, h: 250, r: 180, snow: 0.7, seed: 42 },
-  // 远景雪岭
-  { x: 1560, z: -900, h: 460, r: 310, snow: 0.46, seed: 51 },
-  { x: -1250, z: 760, h: 410, r: 290, snow: 0.5, seed: 52 },
-  { x: 420, z: -1240, h: 390, r: 300, snow: 0.48, seed: 53 },
-  { x: 1350, z: 960, h: 380, r: 290, snow: 0.52, seed: 54 },
-  { x: -780, z: -760, h: 420, r: 300, snow: 0.46, seed: 55 },
-];
-
-// 虎跳峡金沙江
-export const RIVER_POINTS = [
-  [1094, 36.9, -390],
-  [1082, 36.5, -335],
-  [1098, 36.1, -275],
-  [1088, 35.8, -205],
-  [1096, 36.1, -150],
-  [1078, 36.4, -100],
-  [1088, 36.8, -55],
-  [1068, 37.3, -5],
-  [1082, 37.7, 45],
-];
+// 湖泊 / 雪峰 / 河流全部来自当前环线配置
+export const LAKES = ACTIVE_LOOP.scenery.lakes || [];
+export const PEAKS = ACTIVE_LOOP.scenery.peaks || [];
+export const RIVER_POINTS = ACTIVE_LOOP.scenery.riverPoints || [];
 
 const ROCK_DARK = new THREE.Color('#56607a');
 const ROCK_WARM = new THREE.Color('#7c7166');
@@ -262,13 +222,15 @@ export function createLandscape(scene, renderer) {
   const coarseLight = coarse.filter((_, i) => i % 3 === 0);
   const rnd = mulberry32(20241216);
 
-  // 金沙江曲线
-  const riverCurve = new THREE.CatmullRomCurve3(RIVER_POINTS.map((p) => new THREE.Vector3(p[0], p[1], p[2])), false, 'centripetal');
+  // 河流曲线（没有河流的环线跳过）
   const riverSamples = [];
-  const RS = 90;
-  for (let i = 0; i <= RS; i++) {
-    const p = riverCurve.getPointAt(i / RS);
-    riverSamples.push({ x: p.x, y: p.y, z: p.z });
+  if (RIVER_POINTS.length >= 2) {
+    const riverCurve = new THREE.CatmullRomCurve3(RIVER_POINTS.map((p) => new THREE.Vector3(p[0], p[1], p[2])), false, 'centripetal');
+    const RS = 90;
+    for (let i = 0; i <= RS; i++) {
+      const p = riverCurve.getPointAt(i / RS);
+      riverSamples.push({ x: p.x, y: p.y, z: p.z });
+    }
   }
 
   function riverNearest(x, z) {
@@ -286,7 +248,7 @@ export function createLandscape(scene, renderer) {
         by = p.y;
       }
     }
-    return { d: Math.sqrt(bd), y: by, i: bi };
+    return { d: riverSamples.length ? Math.sqrt(bd) : 1e9, y: by, i: bi };
   }
 
   function nearestRoute(x, z) {
@@ -438,7 +400,7 @@ export function createLandscape(scene, renderer) {
   // -------------------------------------------------------------------------
   // 地形网格
   // -------------------------------------------------------------------------
-  const TERRAIN = { cx: 200, cz: 80, width: 3900, depth: 3700, segX: 216, segZ: 206 };
+  const TERRAIN = { cx: 200, cz: 80, width: 3900, depth: 3700, segX: 216, segZ: 206, ...(ACTIVE_LOOP.scenery.terrain || {}) };
   const terrainGeo = new THREE.PlaneGeometry(TERRAIN.width, TERRAIN.depth, TERRAIN.segX, TERRAIN.segZ);
   terrainGeo.rotateX(-Math.PI / 2);
   terrainGeo.translate(TERRAIN.cx, 0, TERRAIN.cz);
@@ -774,8 +736,8 @@ export function createLandscape(scene, renderer) {
     waterMaterials.push({ mat, lake: true, index: LAKES.indexOf(l) });
   }
 
-  // 金沙江
-  {
+  // 河流
+  if (riverSamples.length) {
     const pos = [];
     const idx = [];
     const S = 150;

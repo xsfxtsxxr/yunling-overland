@@ -7,6 +7,9 @@ const sunRays = `<circle cx="12" cy="12" r="4"/><path d="M12 2v2.2M12 19.8V22M2 
 
 export const ICON = {
   logo: `<svg viewBox="0 0 64 40" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="48" cy="10" r="4.2"/><path d="M3 33 19 12l8 10 9-13 25 24H3Z"/><path d="m14 33 7-9 2.6 3.2M40 33l7-9 6.4 6.4M31 22l4 4-3 2 3 2.2"/></svg>`,
+  loop: svg(`<path d="M4.5 12a7.5 7.5 0 0 1 12.8-5.3L20 9.2"/><path d="M20 4.5v4.7h-4.7"/><path d="M19.5 12a7.5 7.5 0 0 1-12.8 5.3L4 14.8"/><path d="M4 19.5v-4.7h4.7"/>`),
+  wave: svg(`<path d="M2.5 8.8c2.4 0 2.4 1.8 4.8 1.8s2.4-1.8 4.8-1.8 2.4 1.8 4.8 1.8 2.4-1.8 4.6-1.8M2.5 13.6c2.4 0 2.4 1.8 4.8 1.8s2.4-1.8 4.8-1.8 2.4 1.8 4.8 1.8 2.4-1.8 4.6-1.8M2.5 18.4c2.4 0 2.4 1.8 4.8 1.8s2.4-1.8 4.8-1.8 2.4 1.8 4.8 1.8 2.4-1.8 4.6-1.8"/>`),
+  temple: svg(`<path d="M3 20.5h18M5 20.5v-8h14v8M7.5 12.5V9h9v3.5M12 9V5.2M9.8 6.6h4.4"/><path d="M9.8 20.5v-4h4.4v4"/>`),
 
   sound: svg(`<path d="M11 5 6.6 8.6H3.8A.8.8 0 0 0 3 9.4v5.2c0 .4.4.8.8.8h2.8L11 19V5Z"/><path d="M15.2 9.2a4 4 0 0 1 0 5.6M18.2 6.4a8.2 8.2 0 0 1 0 11.2"/>`),
   mute: svg(`<path d="M11 5 6.6 8.6H3.8A.8.8 0 0 0 3 9.4v5.2c0 .4.4.8.8.8h2.8L11 19V5Z"/><path d="m15.5 9.5 4.5 5m0-5-4.5 5"/>`),
@@ -40,6 +43,7 @@ export const ICON = {
   book: svg(`<path d="M4 5.5C6.5 4 9.5 4 12 5.8 14.5 4 17.5 4 20 5.5v13c-2.5-1.5-5.5-1.5-8 .3-2.5-1.8-5.5-1.8-8-.3v-13Z"/><path d="M12 5.8v13"/>`),
   lock: svg(`<rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>`),
   palette: svg(`<path d="M12 3a9 9 0 1 0 0 18c1.3 0 2.2-.9 2.2-2 0-.6-.2-1-.5-1.4-.3-.4-.5-.8-.5-1.3 0-1.1.9-2 2-2h2.1A3.7 3.7 0 0 0 21 10.6C21 6.4 17 3 12 3Z"/><circle cx="7.8" cy="10.4" r="1.15" fill="currentColor" stroke="none"/><circle cx="10.5" cy="7.3" r="1.15" fill="currentColor" stroke="none"/><circle cx="14.3" cy="7.3" r="1.15" fill="currentColor" stroke="none"/><circle cx="16.9" cy="10.2" r="1.15" fill="currentColor" stroke="none"/>`),
+  car: svg(`<path d="M3.2 15.4v-2.1l2.1-1.3 1.9-3.3A2 2 0 0 1 8.9 7.8h6.2a2 2 0 0 1 1.7.9l1.9 3.3 2.1 1.3v2.1"/><path d="M3.2 15.4h17.6M6 11.9h12"/><circle cx="7.3" cy="15.9" r="1.9"/><circle cx="16.7" cy="15.9" r="1.9"/>`),
 };
 
 export const WEATHER_ICONS = {
